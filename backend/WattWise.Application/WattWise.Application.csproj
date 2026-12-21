@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup><ProjectReference Include="..\WattWise.Domain\WattWise.Domain.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.0.0" /></ItemGroup>
+</Project>

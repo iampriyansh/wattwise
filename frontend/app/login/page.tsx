@@ -1,0 +1,10 @@
+"use client";
+import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Zap } from "lucide-react";
+
+export default function LoginPage() {
+  const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
+  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: form.get("email"), password: form.get("password") }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Sign in failed"); router.replace("/dashboard"); } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); } finally { setBusy(false); } }
+  return <main className="grid min-h-screen place-items-center p-5 grid-bg"><section className="panel w-full max-w-md p-8 sm:p-10"><div className="mb-9 flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-forest text-white"><Zap/></span><div><b className="text-xl">WattWise</b><p className="text-xs text-slate-500">CAMPUS ENERGY INTELLIGENCE</p></div></div><p className="text-sm font-bold uppercase tracking-[.18em] text-forest">Welcome back</p><h1 className="mb-2 mt-2 text-3xl font-bold">Sign in to your campus</h1><p className="mb-7 text-sm text-slate-500">Access building performance and simulation tools.</p><form onSubmit={submit} className="space-y-4"><label className="block text-sm font-semibold">Email<input required type="email" name="email" autoComplete="username" className="field mt-2"/></label><label className="block text-sm font-semibold">Password<input required type="password" name="password" autoComplete="current-password" className="field mt-2"/></label>{error&&<p role="alert" className="text-sm text-red-700">{error}</p>}<button className="btn w-full" disabled={busy}>{busy?"Signing in…":"Sign in"}</button></form></section></main>;
+}

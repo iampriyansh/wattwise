@@ -1,0 +1,189 @@
+name: WattWise architecture CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Next.js typecheck and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Regenerate lockfile from the Next.js manifest
+        run: npm install --package-lock-only --ignore-scripts
+        working-directory: frontend
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Publish regenerated Next.js lockfile for repository adoption
+        uses: actions/upload-artifact@v4
+        with:
+          name: wattwise-next-package-lock
+          path: frontend/package-lock.json
+          if-no-files-found: error
+
+  dotnet:
+    name: .NET 10 build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore backend/WattWise.Tests/WattWise.Tests.csproj
+      - run: dotnet test backend/WattWise.Tests/WattWise.Tests.csproj -c Release --no-restore
+      - run: dotnet build backend/WattWise.API/WattWise.API.csproj -c Release
+
+  database-migration:
+    name: PostgreSQL migration and API health integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: wattwise_ci
+          POSTGRES_USER: wattwise
+          POSTGRES_PASSWORD: wattwise_ci_password
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U wattwise -d wattwise_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: Host=127.0.0.1;Port=5432;Database=wattwise_ci;Username=wattwise;Password=wattwise_ci_password
+      JWT_SECRET_KEY: ci-only-signing-secret-with-more-than-thirty-two-bytes
+      BOOTSTRAP_ADMIN_EMAIL: admin@example.test
+      BOOTSTRAP_ADMIN_PASSWORD: CI-Only-Admin-Password-1234
+      ML_SERVICE_URL: http://127.0.0.1:8100
+      ML_SERVICE_API_KEY: cloud-ci-only-secret-at-least-32-chars
+      ASPNETCORE_URLS: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build backend/WattWise.API/WattWise.API.csproj -c Release
+      - name: Start API (startup applies EF Core migrations)
+        run: |
+          dotnet backend/WattWise.API/bin/Release/net10.0/WattWise.API.dll > /tmp/wattwise-api.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/wattwise-api.log
+          exit 1
+
+  ml-service:
+    name: Python ML service validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml-service/requirements.txt
+      - run: python -m pip install -r ml-service/requirements.txt httpx
+      - run: python -m unittest discover -s tests -p "test_ml_service.py" -v
+      - run: python -m py_compile ml-service/app/main.py ml-service/app/engine.py
+      - run: python tests/ml_validation_cloud.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ml-validation
+          path: ml-validation.json
+
+  containers:
+    name: Independent Docker images and Compose validation
+    runs-on: ubuntu-latest
+    needs: [frontend, dotnet, ml-service]
+    timeout-minutes: 30
+    env:
+      POSTGRES_PASSWORD: local-ci-only-password
+      ML_SERVICE_API_KEY: cloud-ci-only-secret-at-least-32-chars
+      JWT_SECRET_KEY: ci-only-signing-secret-with-more-than-thirty-two-bytes
+      BOOTSTRAP_ADMIN_EMAIL: admin@example.test
+      BOOTSTRAP_ADMIN_PASSWORD: CI-Only-Admin-Password-1234
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.yml config --quiet
+      - run: docker build -t wattwise-frontend ./frontend
+      - run: docker build -t wattwise-api -f backend/WattWise.API/Dockerfile .
+      - run: docker build -t wattwise-ml ./ml-service
+
+  browser-e2e:
+    name: Full-stack Playwright smoke and current screenshot
+    runs-on: ubuntu-latest
+    needs: [containers, database-migration]
+    timeout-minutes: 40
+    env:
+      POSTGRES_PASSWORD: local-ci-only-password
+      ML_SERVICE_API_KEY: cloud-ci-only-secret-at-least-32-chars
+      JWT_SECRET_KEY: ci-only-signing-secret-with-more-than-thirty-two-bytes
+      BOOTSTRAP_ADMIN_EMAIL: admin@example.test
+      BOOTSTRAP_ADMIN_PASSWORD: CI-Only-Admin-Password-1234
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: docker compose -f docker-compose.yml up -d --build
+      - name: Wait for Next.js and API
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:3000/login >/dev/null && curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker compose -f docker-compose.yml logs
+          exit 1
+      - run: python -m unittest discover -s tests -p "next_e2e.py" -v
+      - if: failure()
+        run: docker compose -f docker-compose.yml logs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wattwise-nextjs-current-screenshot
+          path: docs/current-screenshots/dashboard-test.png
+          if-no-files-found: ignore
+      - if: always()
+        run: docker compose -f docker-compose.yml down -v
+
+  submission-documents:
+    name: Generate submission DOCX, PDF and PPTX
+    runs-on: ubuntu-latest
+    needs: [frontend, dotnet, database-migration, ml-service, containers, browser-e2e]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wattwise-nextjs-current-screenshot
+          path: docs/current-screenshots
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-ml-validation
+          path: docs/ci-results
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r docs/requirements-docs.txt
+      - run: python docs/generate_submission.py
+      - run: python docs/create_ci_report.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wattwise-college-submission-documents
+          path: docs/exports/*
+          if-no-files-found: error

@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: wattwise
+      POSTGRES_USER: wattwise
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wattwise -d wattwise"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  ml-service:
+    build: ./ml-service
+    environment:
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:?Set ML_SERVICE_API_KEY in your environment}
+      ML_MODEL_DIR: /var/lib/wattwise-model
+    volumes: ["ml-models:/var/lib/wattwise-model"]
+    expose: ["8100"]
+  backend:
+    build:
+      context: .
+      dockerfile: backend/WattWise.API/Dockerfile
+    environment:
+      DATABASE_URL: Host=db;Port=5432;Database=wattwise;Username=wattwise;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
+      ML_SERVICE_URL: http://ml-service:8100
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:?Set ML_SERVICE_API_KEY in your environment}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in your environment}
+      CORS_ORIGINS: http://localhost:3000
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in your environment}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in your environment}
+      ALLOW_REGISTRATION: "false"
+    depends_on:
+      db: { condition: service_healthy }
+      ml-service: { condition: service_started }
+    expose: ["8080"]
+  frontend:
+    build: ./frontend
+    environment:
+      WATTWISE_API_URL: http://backend:8080
+      WATTWISE_COOKIE_SECURE: "false"
+    depends_on: [backend]
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  postgres-data:
+  ml-models:

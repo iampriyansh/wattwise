@@ -1,0 +1,3 @@
+# Compatibility entrypoint for the separate Python ML service.
+# ASP.NET and Next.js dependencies are managed by their project manifests.
+-r ml-service/requirements.txt
