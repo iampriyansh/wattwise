@@ -29,7 +29,10 @@ public sealed class AuthController(UserManager<WattWiseUser> users, IConfigurati
     public async Task<IActionResult> Register(RegisterRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 120)
-            return ValidationProblem(new Dictionary<string, string[]> { [nameof(request.DisplayName)] = ["Display name is required and cannot exceed 120 characters."] });
+            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(request.DisplayName)] = ["Display name is required and cannot exceed 120 characters."]
+            }));
         if (!bool.TryParse(configuration["ALLOW_REGISTRATION"], out var allowed) || !allowed)
             return StatusCode(403, new { error = "Public registration is disabled." });
         var user = new WattWiseUser { UserName = request.Email.Trim(), Email = request.Email.Trim(), DisplayName = request.DisplayName.Trim(), EmailConfirmed = true };
