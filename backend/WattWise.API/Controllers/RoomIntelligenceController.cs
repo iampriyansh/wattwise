@@ -54,7 +54,7 @@ public sealed class RoomIntelligenceController(WattWiseDbContext db, IHttpClient
                 local_hour = TimeZoneInfo.ConvertTime(row.Hour, context.Zone).Hour,
                 outdoor_c = forecast.OutdoorC,
                 humidity = forecast.Humidity,
-                occupants = row.Effective,
+                occupants = row.Source == "scheduled" ? row.ScheduledPeak : row.Effective,
                 occupancy_source = row.Source
             }),
             area_m2 = room.AreaM2, min_comfort_c = room.MinComfortC, max_comfort_c = room.MaxComfortC,
@@ -78,14 +78,10 @@ public sealed class RoomIntelligenceController(WattWiseDbContext db, IHttpClient
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var hour in optimized.GetProperty("hours").EnumerateArray())
         {
-            var time = hour.GetProperty("hour").GetDateTimeOffset().ToUniversalTime();
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "EnergyReadings" ("Id","RoomId","Hour","Source","HvacKwh","LightingKwh","EquipmentKwh","IndoorC")
-                VALUES ({Guid.NewGuid()},{room.Id},{time},'simulated',{hour.GetProperty("hvacKwh").GetDouble()},
-                    {hour.GetProperty("lightingKwh").GetDouble()},{hour.GetProperty("equipmentKwh").GetDouble()},{hour.GetProperty("indoorC").GetDouble()})
-                ON CONFLICT ("RoomId","Hour","Source") DO UPDATE SET "HvacKwh" = EXCLUDED."HvacKwh",
-                    "LightingKwh" = EXCLUDED."LightingKwh", "EquipmentKwh" = EXCLUDED."EquipmentKwh", "IndoorC" = EXCLUDED."IndoorC"
-                """, ct);
+            await RoomReadings.Upsert(db, new EnergyReading { RoomId = room.Id, Source = "simulated",
+                Hour = hour.GetProperty("hour").GetDateTimeOffset().ToUniversalTime(), HvacKwh = hour.GetProperty("hvacKwh").GetDouble(),
+                LightingKwh = hour.GetProperty("lightingKwh").GetDouble(), EquipmentKwh = hour.GetProperty("equipmentKwh").GetDouble(),
+                IndoorC = hour.GetProperty("indoorC").GetDouble() }, ct);
         }
         db.Add(recommendation);
         db.Add(new Notification { RoomId = room.Id, Kind = "optimization", Title = $"Schedule ready for {room.Name}",
@@ -116,6 +112,15 @@ public sealed class RoomIntelligenceController(WattWiseDbContext db, IHttpClient
     [HttpGet("anomaly-evaluation")]
     public async Task<IActionResult> Evaluate(CancellationToken ct) => Ok(await Ml("/v1/rooms/anomaly-evaluation", null, ct));
 
+    [HttpGet("anomaly-evaluation/{format}")]
+    public async Task<IActionResult> ExportEvaluation(string format, CancellationToken ct)
+    {
+        if (format is not ("csv" or "pdf")) return BadRequest();
+        var evaluation = await Ml("/v1/rooms/anomaly-evaluation", null, ct);
+        return ReportFiles.Create("wattwise-anomaly-evaluation", format, ["Metric", "Value"],
+            evaluation.EnumerateObject().Select(metric => new[] { metric.Name, metric.Value.ToString() }).ToArray());
+    }
+
     [HttpPost("anomalies/{roomId:guid}"), Authorize(Roles = Managers)]
     public async Task<IActionResult> Detect(Guid roomId, string source, CancellationToken ct)
     {
@@ -131,17 +136,18 @@ public sealed class RoomIntelligenceController(WattWiseDbContext db, IHttpClient
         var slots = await db.Set<TimetableSlot>().Where(x => x.RoomId == roomId).ToListAsync(ct);
         var observed = await db.Set<OccupancyRecord>().Where(x => x.RoomId == roomId &&
             x.Hour >= firstHour && x.Hour <= lastHour).ToListAsync(ct);
-        var occupancy = new Dictionary<DateTimeOffset, int>();
+        var occupancy = new Dictionary<DateTimeOffset, RoomHour>();
         foreach (var date in rows.Select(x => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(x.Hour, context.Zone).DateTime)).Distinct())
             foreach (var hour in RoomSchedule.Estimate(date, context.Zone, slots, observed.Where(x =>
                 DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(x.Hour, context.Zone).DateTime) == date).ToArray()))
-                occupancy[hour.Hour] = hour.Effective;
+                occupancy[hour.Hour] = hour;
         var result = await Ml("/v1/rooms/anomalies", new
         {
             min_comfort_c = context.Room.MinComfortC, max_comfort_c = context.Room.MaxComfortC,
             open_hour = context.Room.OpenHour, close_hour = context.Room.CloseHour,
             rows = rows.Select(x => new { hour = x.Hour, local_hour = TimeZoneInfo.ConvertTime(x.Hour, context.Zone).Hour,
-                x.Source, occupants = occupancy.GetValueOrDefault(x.Hour), hvac = x.HvacKwh, lighting = x.LightingKwh,
+                x.Source, occupants = occupancy.GetValueOrDefault(x.Hour)?.Effective ?? 0,
+                occupancy_source = occupancy.GetValueOrDefault(x.Hour)?.Source ?? "unavailable", hvac = x.HvacKwh, lighting = x.LightingKwh,
                 equipment = x.EquipmentKwh, indoor_c = x.IndoorC })
         }, ct);
         var added = 0;
@@ -179,5 +185,5 @@ public sealed class RoomIntelligenceController(WattWiseDbContext db, IHttpClient
     }
 }
 
-public sealed record OptimizeRoom(Guid RoomId, DateOnly Date, [property: Range(-40d, 85d)] double? InitialC);
-public sealed record ReviewRecommendation([property: Required, RegularExpression("approved|rejected")] string Status);
+public sealed record OptimizeRoom(Guid RoomId, DateOnly Date, [Range(-40d, 85d)] double? InitialC);
+public sealed record ReviewRecommendation([Required, RegularExpression("approved|rejected")] string Status);

@@ -52,6 +52,16 @@ export function Timetable() {
       setEditing(null); refresh(); notify("Occupancy recorded.");
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
   }
+  async function holiday(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true);
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      const result = await send<Slot[]>("timetable/holidays", "POST",
+        { campusId: campus?.id, date: data.get("date"), subject: data.get("subject") });
+      form.reset(); refresh(); notify(`Saved the holiday for ${result.length} rooms.`);
+    } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
+  }
   async function clear(hour: string) {
     try {
       await send(`timetable/occupancy/${roomId}?hour=${encodeURIComponent(hour)}`, "DELETE");
@@ -89,6 +99,13 @@ export function Timetable() {
       <details className="ww-panel-body pt-0"><summary className="cursor-pointer text-sm font-semibold">Room IDs</summary>
         <ul className="mt-3 space-y-1 text-xs">{rooms.map(item => <li key={item.id}>{item.label} <code>{item.id}</code></li>)}</ul>
       </details>
+    </Panel>}
+    {manager && <Panel title="Campus holiday" description="Suspend recurring classes across the registered campus rooms. Dated special events remain scheduled.">
+      <form className="ww-panel-body flex flex-wrap items-end gap-3" onSubmit={holiday}>
+        <Field label="Holiday name"><input className={field} name="subject" maxLength={160} required/></Field>
+        <Field label="Holiday date"><input className={field} type="date" name="date" required defaultValue={date}/></Field>
+        <Busy busy={busy}>Add campus holiday</Busy>
+      </form>
     </Panel>}
     <Panel title="Hourly occupancy" description={`${date} · ${zone}`} action={<CalendarDays size={19} className="text-forest"/>}>
       {editing && <form className="ww-form" onSubmit={record}>

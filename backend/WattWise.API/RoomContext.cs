@@ -25,13 +25,22 @@ public sealed class RoomContext
 
     public async Task<RoomHour[]> Occupancy(WattWiseDbContext db, DateOnly date, CancellationToken ct)
     {
-        var start = RoomSchedule.Midnight(date, Zone);
-        var end = RoomSchedule.Midnight(date.AddDays(1), Zone);
+        return (await OccupancyFor(db, [Room.Id], date, Zone, ct))[Room.Id];
+    }
+
+    public static async Task<Dictionary<Guid, RoomHour[]>> OccupancyFor(WattWiseDbContext db, Guid[] roomIds,
+        DateOnly date, TimeZoneInfo zone, CancellationToken ct)
+    {
+        if (roomIds.Length == 0) return [];
+        var start = RoomSchedule.Midnight(date, zone);
+        var end = RoomSchedule.Midnight(date.AddDays(1), zone);
         var day = (int)date.DayOfWeek;
-        var slots = await db.Set<TimetableSlot>().Where(x => x.RoomId == Room.Id &&
+        var slots = await db.Set<TimetableSlot>().AsNoTracking().Where(x => roomIds.Contains(x.RoomId) &&
             (x.Date == date || (x.Date == null && x.Weekday == day))).ToListAsync(ct);
-        var records = await db.Set<OccupancyRecord>().Where(x => x.RoomId == Room.Id &&
+        var records = await db.Set<OccupancyRecord>().AsNoTracking().Where(x => roomIds.Contains(x.RoomId) &&
             x.Hour >= start && x.Hour < end).ToListAsync(ct);
-        return RoomSchedule.Estimate(date, Zone, slots, records);
+        var schedules = slots.ToLookup(x => x.RoomId);
+        var observations = records.ToLookup(x => x.RoomId);
+        return roomIds.ToDictionary(id => id, id => RoomSchedule.Estimate(date, zone, schedules[id].ToArray(), observations[id].ToArray()));
     }
 }

@@ -1,6 +1,5 @@
 {
   "framework": "nextjs",
-  "git": { "deploymentEnabled": { "ci/campus-operations": false } },
   "buildCommand": "npm run build",
   "installCommand": "npm install"
 }

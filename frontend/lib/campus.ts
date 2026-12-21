@@ -1,10 +1,11 @@
-export type Campus = { id: string; name: string; timeZone: string; latitude: number; longitude: number; currency: string; synthetic: boolean };
+export type Campus = { id: string; name: string; timeZone: string; latitude: number; longitude: number; currency: string; synthetic: boolean; weatherEnabled: boolean };
 export type Building = { id: string; campusId: string; campus: string; name: string; code: string; floorAreaM2: number; occupancyCapacity: number; openHour: number; closeHour: number; hvacCapacityKwh: number; tariffPerKwh: number; carbonKgPerKwh: number };
 export type Floor = { id: string; buildingId: string; level: number; name: string };
 export type Room = { id: string; floorId: string; number: string; name: string; type: string; capacity: number; areaM2: number; openHour: number; closeHour: number; minComfortC: number; maxComfortC: number };
 export type Equipment = { id: string; roomId: string; name: string; category: string; quantity: number; ratedKw: number };
 export type Slot = { id: string; roomId: string; kind: string; weekday: number; date: string | null; subject: string; faculty: string; startMinute: number; endMinute: number; occupants: number };
 export type Occupancy = { hour: string; scheduled: number; measured: number | null; override: number | null; synthetic: number | null; effective: number; source: string };
+export type Reading = { id: string; roomId: string; hour: string; source: string; hvacKwh: number; lightingKwh: number; equipmentKwh: number; indoorC: number | null };
 export type Recommendation = { id: string; roomId: string; date: string; status: string; weatherSource: string; baselineKwh: number; optimizedKwh: number; comfortableHours: number; occupiedHours: number; resultJson: string };
 export type Projection = { hour: string; occupants: number; occupancySource: string; indoorC: number; energyKwh: number; hvacKwh: number; lightingKwh: number; equipmentKwh: number; setpointC: number | null; lightingRecommended: boolean; comfortViolationC: number };
 export type Simulation = { model: string; source: string; warning: string | null; optimized: { hours: Projection[] }; baseline: { hours: Projection[] } };

@@ -2,7 +2,7 @@ name: WattWise architecture CI
 
 on:
   push:
-    branches: [main, master, "ci/campus-operations"]
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 

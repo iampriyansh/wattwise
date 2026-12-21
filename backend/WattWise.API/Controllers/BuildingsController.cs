@@ -33,6 +33,7 @@ public sealed class BuildingsController(WattWiseDbContext db) : ControllerBase
         if (campus is null && request.CampusId is not null) return BadRequest(new { error = "Campus does not exist." });
         if (campus is null)
         {
+            if (!User.IsInRole("administrator")) return BadRequest(new { error = "Select an existing campus." });
             campus = new Campus { Name = request.Campus.Trim() };
             db.Add(campus);
         }

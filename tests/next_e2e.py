@@ -68,6 +68,21 @@ class NextDashboardE2E(unittest.TestCase):
         self.assertEqual(override.status, 200, override.text())
         updated = page.request.get(f"{api}/timetable/occupancy/{room_id}", params={"date": date}).json()
         self.assertEqual(next(hour for hour in updated if hour["hour"] == active_hour["hour"])["effective"], 5)
+        campus_id = page.request.get(f"{api}/assets/campuses").json()[0]["id"]
+        holiday_date = "2025-06-02"
+        holiday = page.request.post(f"{api}/timetable/holidays", data={"campusId": campus_id, "date": holiday_date, "subject": "Campus holiday"})
+        self.assertEqual(holiday.status, 200, holiday.text())
+        self.assertEqual(len(holiday.json()), 27)
+        closed = page.request.get(f"{api}/timetable/occupancy/{room_id}", params={"date": holiday_date}).json()
+        self.assertTrue(all(hour["scheduled"] == 0 for hour in closed))
+        csv = ("roomId,weekday,date,kind,subject,faculty,startMinute,endMinute,occupants\n"
+               f"{room_id},1,{holiday_date},event,Special event,Faculty,570,615,24\n")
+        uploaded = page.request.post(f"{api}/timetable/import", multipart={
+            "file": {"name": "timetable.csv", "mimeType": "text/csv", "buffer": csv.encode()},
+        })
+        self.assertEqual(uploaded.status, 200, uploaded.text())
+        event_hours = page.request.get(f"{api}/timetable/occupancy/{room_id}", params={"date": holiday_date}).json()
+        self.assertEqual(sum(hour["scheduled"] > 0 for hour in event_hours), 2)
         recommendation = page.request.post(f"{api}/intelligence/recommendations", data={"roomId": room_id, "date": date})
         self.assertEqual(recommendation.status, 200, recommendation.text())
         row = recommendation.json()

@@ -34,7 +34,10 @@ export function Inventory({ mode }: { mode: "buildings" | "rooms" | "equipment" 
     <Records<Campus> title="Campuses" singular="campus" path="assets/campuses" rows={campuses} editable={admin}
       inputs={[textInput("name", "Campus name", 160), { ...textInput("timeZone", "IANA time zone", 100), initial: "Asia/Kolkata" },
         numeric("latitude", "Latitude", -90, 90, 0, "any"), numeric("longitude", "Longitude", -180, 180, 0, "any"),
-        { ...textInput("currency", "ISO currency code", 3), initial: "INR" }]} columns={["name", "timeZone", "latitude", "longitude", "currency"]}/>
+        { ...textInput("currency", "ISO currency code", 3), initial: "INR" },
+        { name: "weatherEnabled", label: "Weather forecast", options: [{ id: "false", name: "Synthetic fallback" }, { id: "true", name: "Open-Meteo enabled" }], initial: false }]}
+      columns={["name", "timeZone", "latitude", "longitude", "currency", "weatherEnabled"]}
+      payload={data => ({ ...data, currency: String(data.currency).toUpperCase(), weatherEnabled: data.weatherEnabled === "true" })}/>
     {campus && <Weather key={campus.id} campus={campus}/>}
   </>;
   if (mode === "buildings") return <Records<Building> title="Building inventory" singular="building" path="buildings" editable={manager && campuses.length > 0}

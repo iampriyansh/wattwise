@@ -4,15 +4,13 @@ import dynamic from "next/dynamic";
 import { Component, type ReactNode, useEffect, useState } from "react";
 import { Box, Layers3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Occupancy, type Recommendation, dateAt, number, projected, time, unit } from "@/lib/campus";
+import { type Occupancy, type Reading, type Recommendation, dateAt, number, projected, time, unit } from "@/lib/campus";
 import { Badge, Feedback, Field, Panel, field, useQuery } from "./controls";
 import { useCampusRooms } from "./Timetable";
 import { useWorkspace } from "./Workspace";
 import type { Space } from "./TwinScene";
 
 const Scene = dynamic(() => import("./TwinScene"), { ssr: false, loading: () => <Feedback loading/> });
-type Reading = { id: string; roomId: string; hour: string; source: string; hvacKwh: number; lightingKwh: number; equipmentKwh: number; indoorC: number | null };
-
 class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -46,23 +44,29 @@ export function DigitalTwin() {
   const query = new URLSearchParams({ campusId, buildingId, date, source });
   if (floorSelection) query.set("floorId", floorSelection);
   const readings = useQuery<Reading[]>(buildingId ? `energy/readings?${query}` : null, version);
-  const occupancy = useQuery<Occupancy[]>(selected ? `timetable/occupancy/${selected.id}?date=${date}` : null, version);
+  const occupancy = useQuery<Record<string, Occupancy[]>>(buildingId ? `timetable/occupancy?buildingId=${buildingId}&date=${date}${floorSelection ? `&floorId=${floorSelection}` : ""}` : null, version);
   const recommendations = useQuery<Recommendation[]>(selected ? `intelligence/recommendations?roomId=${selected.id}` : null, version);
-  const hours = [...new Set([...(readings.data ?? []).map(item => item.hour), ...(occupancy.data ?? []).map(item => item.hour)])].sort();
+  const roomOccupancy = selected ? occupancy.data?.[selected.id] ?? [] : [];
+  const hours = [...new Set([...(readings.data ?? []).map(item => item.hour), ...roomOccupancy.map(item => item.hour)])].sort();
   const hour = hours.includes(hourSelection) ? hourSelection : hours.find(value => time(value, zone).startsWith("12")) ?? hours[0];
   const atHour = new Map((readings.data ?? []).filter(value => value.hour === hour).map(value => [value.roomId, value]));
   const selectedReading = selected ? atHour.get(selected.id) : undefined;
-  const observed = occupancy.data?.find(value => value.hour === hour);
+  const observed = roomOccupancy.find(value => value.hour === hour);
   const recommendation = recommendations.data?.find(value => value.date === date);
   const plan = recommendation ? projected(recommendation).optimized.hours.find(value => Date.parse(value.hour) === Date.parse(hour)) : undefined;
-  const heat = (value?: Reading) => {
+  const heat = (id: string, capacity: number) => {
+    if (metric === "occupancy") {
+      const count = occupancy.data?.[id]?.find(item => item.hour === hour)?.effective;
+      return count === undefined ? "#dce5df" : `hsl(175 55% ${86 - 48 * Math.min(1, count / capacity)}%)`;
+    }
+    const value = atHour.get(id);
     if (!value || (metric === "temperature" && value.indoorC === null)) return "#dce5df";
     const intensity = metric === "temperature" ? Math.max(0, Math.min(1, ((value.indoorC ?? 22) - 20) / 14))
       : Math.max(0, Math.min(1, (value.hvacKwh + value.lightingKwh + value.equipmentKwh) / 8));
     return metric === "temperature" ? `hsl(${165 - intensity * 145} 57% ${72 - intensity * 14}%)` : `hsl(156 45% ${84 - intensity * 52}%)`;
   };
   const spaces: Space[] = visible.map(item => ({ id: item.id, label: item.name,
-    level: visibleFloors.find(level => level.id === item.floorId)?.level ?? 0, color: heat(atHour.get(item.id)) }));
+    level: visibleFloors.find(level => level.id === item.floorId)?.level ?? 0, color: heat(item.id, item.capacity) }));
   if (!campusBuildings.length) return <Panel title="Campus digital twin"><Feedback empty="Add a building and rooms to explore the campus twin."/></Panel>;
   return <>
     <div className="ww-filters">
@@ -89,14 +93,16 @@ export function DigitalTwin() {
         <Button size="sm" variant={three ? "default" : "outline"} aria-pressed={three} onClick={() => setThree(true)}><Box size={15}/>3D</Button>
       </div>}>
         <div className="ww-panel-body pb-0"><Field label="Overlay"><select className={field} value={metric} onChange={event => setMetric(event.target.value)}>
-          <option value="temperature">Room temperature</option><option value="energy">Room energy use</option>
+          <option value="temperature">Room temperature</option><option value="energy">Room energy use</option><option value="occupancy">Room occupancy</option>
         </select></Field></div>
         <Feedback error={readings.error} loading={readings.loading} empty={!spaces.length ? "No rooms on the selected floor." : undefined}>
           {three ? <SceneBoundary><Scene spaces={spaces} selected={selected?.id ?? ""} onSelect={setRoom}/></SceneBoundary> :
             <div className="ww-room-grid">{visibleFloors.map(level => <section key={level.id}><h3>{level.name}</h3><div>{spaces.filter(item => item.level === level.level).map(space => {
               const row = atHour.get(space.id);
+              const roomHour = occupancy.data?.[space.id]?.find(value => value.hour === hour);
               return <button type="button" key={space.id} style={{ borderLeftColor: space.color }} aria-pressed={selected?.id === space.id} onClick={() => setRoom(space.id)}>
-                <strong>{space.label}</strong><span>{row ? metric === "temperature" ? row.indoorC === null ? "No temperature" : unit(row.indoorC, "°C")
+                <strong>{space.label}</strong><span>{metric === "occupancy" ? roomHour ? `${roomHour.effective} people · ${roomHour.source}` : "No occupancy" :
+                  row ? metric === "temperature" ? row.indoorC === null ? "No temperature" : unit(row.indoorC, "°C")
                   : unit(row.hvacKwh + row.lightingKwh + row.equipmentKwh, "kWh") : "No reading"}</span>
               </button>;
             })}</div></section>)}</div>}

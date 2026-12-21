@@ -4,17 +4,19 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace WattWise.Infrastructure.Migrations;
 
 [DbContext(typeof(WattWiseDbContext))]
-[Migration("202612210002_CampusOperations")]
+[Migration("20261221000200_CampusOperations")]
 public sealed class CampusOperations : Migration
 {
     protected override void Up(MigrationBuilder migration) => migration.Sql("""
-        CREATE TABLE "Campuses" ("Id" uuid PRIMARY KEY, "Name" varchar(160) NOT NULL, "TimeZone" varchar(100) NOT NULL, "Latitude" double precision NOT NULL, "Longitude" double precision NOT NULL, "Currency" text NOT NULL, "Synthetic" boolean NOT NULL, UNIQUE ("Name"));
+        CREATE TABLE "Campuses" ("Id" uuid PRIMARY KEY, "Name" varchar(160) NOT NULL, "TimeZone" varchar(100) NOT NULL, "Latitude" double precision NOT NULL, "Longitude" double precision NOT NULL, "Currency" text NOT NULL, "Synthetic" boolean NOT NULL, "WeatherEnabled" boolean NOT NULL DEFAULT false, UNIQUE ("Name"));
         ALTER TABLE "Buildings" ADD COLUMN "CampusId" uuid NULL REFERENCES "Campuses" ("Id");
         INSERT INTO "Campuses" ("Id","Name","TimeZone","Latitude","Longitude","Currency","Synthetic")
         SELECT md5('wattwise-campus:' || "Campus")::uuid, "Campus", 'UTC', 0, 0, 'INR', false FROM "Buildings" GROUP BY "Campus";
         UPDATE "Buildings" b SET "CampusId" = c."Id" FROM "Campuses" c WHERE b."Campus" = c."Name";
         CREATE INDEX "IX_Buildings_CampusId" ON "Buildings" ("CampusId");
         ALTER TABLE "ModelArtifacts" ADD COLUMN "EvaluationJson" text NULL;
+        CREATE TABLE "ForecastEvaluations" ("Id" uuid PRIMARY KEY, "CreatedAt" timestamptz NOT NULL, "DatasetSource" text NOT NULL, "MetricsJson" text NOT NULL);
+        CREATE INDEX "IX_ForecastEvaluations_CreatedAt" ON "ForecastEvaluations" ("CreatedAt");
         CREATE TABLE "Floors" ("Id" uuid PRIMARY KEY, "BuildingId" uuid NOT NULL, "Level" integer NOT NULL, "Name" varchar(100) NOT NULL, UNIQUE ("BuildingId","Level"), FOREIGN KEY ("BuildingId") REFERENCES "Buildings" ("Id"));
         CREATE TABLE "Rooms" ("Id" uuid PRIMARY KEY, "FloorId" uuid NOT NULL, "Number" varchar(30) NOT NULL, "Name" varchar(120) NOT NULL, "Type" text NOT NULL, "AreaM2" double precision NOT NULL, "Capacity" integer NOT NULL, "OpenHour" integer NOT NULL, "CloseHour" integer NOT NULL, "MinComfortC" double precision NOT NULL, "MaxComfortC" double precision NOT NULL, UNIQUE ("FloorId","Number"), FOREIGN KEY ("FloorId") REFERENCES "Floors" ("Id"));
         CREATE TABLE "Equipment" ("Id" uuid PRIMARY KEY, "RoomId" uuid NOT NULL, "Name" varchar(120) NOT NULL, "Category" text NOT NULL, "Quantity" integer NOT NULL, "RatedKw" double precision NOT NULL, FOREIGN KEY ("RoomId") REFERENCES "Rooms" ("Id"));
@@ -47,6 +49,7 @@ public sealed class CampusOperations : Migration
         DROP TABLE "Floors";
         ALTER TABLE "Buildings" DROP COLUMN "CampusId";
         ALTER TABLE "ModelArtifacts" DROP COLUMN "EvaluationJson";
+        DROP TABLE "ForecastEvaluations";
         DROP TABLE "Campuses";
         """);
 }

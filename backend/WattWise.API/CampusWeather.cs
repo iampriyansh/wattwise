@@ -20,7 +20,7 @@ public sealed class CampusWeather(IHttpClientFactory clients, WattWiseDbContext 
         var cached = await db.Set<WeatherReading>().AsNoTracking()
             .Where(x => x.CampusId == campus.Id && x.Hour >= first && x.Hour <= last).ToListAsync(ct);
         var byHour = cached.ToDictionary(x => x.Hour);
-        if (first >= FloorHour(now).AddHours(-24) && last < now.AddDays(7) &&
+        if (campus.WeatherEnabled && first >= FloorHour(now).AddHours(-24) && last < now.AddDays(7) &&
             hours.Any(hour => !byHour.TryGetValue(FloorHour(hour), out var row) || row.FetchedAt < cacheAfter))
         {
             try
@@ -64,7 +64,7 @@ public sealed class CampusWeather(IHttpClientFactory clients, WattWiseDbContext 
         }
         return hours.Select(hour =>
         {
-            if (byHour.TryGetValue(FloorHour(hour), out var row))
+            if (campus.WeatherEnabled && byHour.TryGetValue(FloorHour(hour), out var row))
                 return new WeatherHour(hour, row.OutdoorC, row.Humidity, row.ConditionCode, row.FetchedAt >= cacheAfter ? "Open-Meteo forecast" : "cached Open-Meteo forecast");
             var localHour = TimeZoneInfo.ConvertTime(hour, zone).TimeOfDay.TotalHours;
             return new WeatherHour(hour, 27 + 6 * Math.Cos((localHour - 14) * Math.PI / 12), 60, null, "synthetic fallback");

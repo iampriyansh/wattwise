@@ -5,5 +5,8 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.1" PrivateAssets="all" />
   </ItemGroup>
-  <ItemGroup><ProjectReference Include="..\WattWise.Application\WattWise.Application.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WattWise.Application\WattWise.Application.csproj" />
+    <ProjectReference Include="..\WattWise.API\WattWise.API.csproj" />
+  </ItemGroup>
 </Project>

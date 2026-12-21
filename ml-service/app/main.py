@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .engine import Twin, ashrae, csv_rows, demo
 from .room_operations import router as room_router
+from .room_thermal import router as thermal_router
 
 app = FastAPI(title="WattWise ML Service", version="1.0.0", docs_url=None, redoc_url=None)
 service_key = os.environ.get("ML_SERVICE_API_KEY", "")
@@ -68,6 +69,7 @@ def authorize(x_ml_service_key: Annotated[str | None, Header()] = None):
 
 
 app.include_router(room_router, dependencies=[Depends(authorize)])
+app.include_router(thermal_router, dependencies=[Depends(authorize)])
 
 
 @app.get("/health")

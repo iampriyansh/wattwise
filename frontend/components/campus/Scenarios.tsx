@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Analytics } from "@/components/Analytics";
+import dynamic from "next/dynamic";
 import { buildingName, proxy, send, unit } from "@/lib/campus";
 import { Badge, Busy, Download, Feedback, Field, Panel, Table, field, useQuery } from "./controls";
 import { useWorkspace } from "./Workspace";
+
+const Analytics = dynamic(() => import("@/components/Analytics").then(module => module.Analytics), { ssr: false });
 
 type Result = { scenarioId: string; baselineEnergyKwh: number; optimizedEnergyKwh: number; predictedIndoorC: number; hvacStartHour: number; hvacEndHour: number; occupancyBasedLighting: boolean; modelSource: string; limitations: string[] };
 type Saved = { id: string; name: string; createdAt: string; buildingId: string; isApproved: boolean; resultJson: string };

@@ -1,6 +1,6 @@
 # WattWise
 
-WattWise is a campus building energy decision-support application. Its primary backend is ASP.NET Core Web API on .NET 10. A separate Python FastAPI service handles thermal simulation, energy forecasting, HVAC schedule/setpoint search, occupancy-driven lighting, and ASHRAE evaluation. A Next.js App Router frontend talks only to the .NET API through an HttpOnly-cookie server proxy.
+WattWise is a campus energy decision-support application. The Next.js workspace manages campuses, rooms, timetables, meter readings, and operating recommendations through the ASP.NET Core API. PostgreSQL stores campus operations data and model evaluations. The Python FastAPI service runs thermal simulation, HVAC optimization, anomaly screening, and ASHRAE forecasting.
 
 ## Repository layout
 
@@ -39,28 +39,36 @@ BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-long-unique-password
 docker compose -f docker-compose.yml up --build
 ```
 
-Open `http://localhost:3000`. PostgreSQL migrations run when the API starts. The default demo user is the configured bootstrap administrator; there is no hard-coded password. Stop with Ctrl+C, then `docker compose -f docker-compose.yml down`. To retain PostgreSQL and model artifact data, keep volumes; `down -v` deletes them.
+Open `http://localhost:3000` and sign in with the configured bootstrap administrator. PostgreSQL migrations run when the API starts. Select **Load demo campus** on the empty dashboard or in **Settings** to create a synthetic campus with three buildings, nine floors, 27 rooms, equipment, weekly timetables, and 90 complete days of hourly readings. The demo loader can be run again without duplicating the campus. Stop with Ctrl+C, then `docker compose -f docker-compose.yml down`. The named volumes retain PostgreSQL and model data.
 
 ## Service responsibilities
 
-- **Next.js frontend** — protected dashboard, login UI, building and simulation workflows, model upload controls, charts and conceptual 3D massing. The JWT is stored in a Secure/HttpOnly/SameSite cookie, never browser local storage.
-- **ASP.NET Core API** — ASP.NET Core Identity, JWT and role checks (`administrator`, `facility_manager`, `viewer`), building/scenario data, reporting, EF Core migrations, validation, structured JSON logs, health checks, Swagger in development, and ML-service calls.
+- **Next.js frontend** — protected campus dashboard, inventory and timetable workspaces, energy analytics, schematic 2D and 3D twin, recommendation review, reports, and model tools. The session JWT lives in an HttpOnly SameSite cookie with Secure enabled by default in production.
+- **ASP.NET Core API** — Identity and JWT, role checks (`administrator`, `facility_manager`, `viewer`), campus and scenario data, weather caching, reporting, notifications, EF Core migrations, validation, JSON logs, health checks, and ML-service calls.
 - **Python ML service** — service-key-protected API for thermal CSV training, energy forecast and optimization simulation, plus ASHRAE meter/weather forecast evaluation. Compose uses its private network; the current free Render web-service preview calls it over HTTPS with the shared API key. Its local model file is a cache; the .NET API persists the active thermal artifact in PostgreSQL and restores it when needed.
-- **PostgreSQL** — Identity, buildings, scenarios, and the active thermal model artifact/checksum. EF Core migration runs at API startup.
+- **PostgreSQL** — Identity, campus hierarchy, timetables, hourly occupancy and energy, weather, optimization and alerts, notification receipts, scenarios, and model artifacts and evaluation metrics.
 
 Key environment values are shown in `docker-compose.yml`, `.env.example`, `render.yaml`, and `deployment/README.md`. `ML_SERVICE_API_KEY` must match on API and ML service. Keep secrets out of source control and browser-visible `NEXT_PUBLIC_*` variables.
 
+## Campus operations
+
+- Set the campus time zone and coordinates in **Settings**. Enable the Open-Meteo forecast for that campus to populate the weather cache. Weather hours carry their forecast or synthetic-fallback provenance. [Open-Meteo forecast documentation](https://open-meteo.com/en/docs)
+- Create locations and equipment before adding timetables. The timetable CSV template uses room UUIDs, weekday values 0–6 starting on Sunday, minutes after midnight, and ISO dates for holidays and special events. Imports are atomic. The occupancy view keeps scheduled estimates, measured counts, and manager overrides visible independently.
+- Enter room meter readings or generate rated-load estimates in **Energy Analytics**. Historical charts, exports, and dashboard totals use the selected reading source. Cost and carbon estimates use building tariffs and electricity emission factors. Daily demand forecasts use matching local weekdays and hours from the preceding 28 days and require coverage for all selected rooms to produce a campus daily total.
+- **HVAC Optimization** compares a baseline with a room resistance-capacitance simulation using the same inventory, occupancy, weather, and initial temperature. The optimizer uses peak planned occupancy within an hour when a measured count or override is unavailable. Review comfort warnings, approve or reject the recommendation, and export its hour-by-hour operating schedule.
+- Screen a room and reading source in **Anomaly Detection**. WattWise uses operating rules and an Isolation Forest trained on earlier samples when sufficient history exists. **Model Performance** exports thermal and ASHRAE holdout metrics and evaluation of the anomaly algorithm on synthetic load spikes.
+
 ## Data and model limits
 
-The bundled thermal demo is synthetic. No ASHRAE competition files or verified campus measurements are bundled. Upload a validated thermal CSV or user-obtained ASHRAE `train.csv`, `weather_train.csv`, and optional `building_metadata.csv`; retain dataset attribution. Model metrics describe only the uploaded dataset's chronological holdout. Forecast savings are simulation estimates, not measured energy savings. The model is single-zone and does not issue commands to physical HVAC equipment.
+The campus demo and bundled thermal training sample are synthetic. Use the templates under **Dataset Management** with validated thermal readings or a user-obtained ASHRAE meter and weather subset. Model metrics describe their evaluation dataset. The original scenario simulator represents one building zone. The room twin uses individual room geometry and equipment ratings with a simplified model, and its layout is schematic. Optimization creates operating recommendations and review records. Physical controls require a separately authorized integration.
 
 The .NET API persists the active thermal artifact and checksum in PostgreSQL. Before each simulation, it checks the ML service model version and restores the artifact from PostgreSQL if that service restarted. ASHRAE evaluation is stateless and does not persist an estimator. Render's free database remains temporary; review provider limits before relying on hosted persistence.
 
 ## Checks
 
-GitHub Actions installs dependencies in cloud runners and runs a Next.js production build, .NET tests/build, PostgreSQL migration/API health integration, ML-service API checks, Compose config validation, and independent Docker image builds. These jobs run only after the repository is pushed to GitHub; this workspace has not run those checks. No deployment or live URL is claimed.
+GitHub Actions installs dependencies in cloud runners and runs a Next.js production build, .NET tests, PostgreSQL migration and API checks, Python ML tests, container builds, and a Playwright campus workflow. The workflow covers role restrictions, timetable conflicts, occupancy overrides, scenarios, HVAC exports, anomalies, and notification acknowledgement.
 
-To run manually after provisioning toolchains: `npm install && npm run build` in `frontend/`; `dotnet test backend/WattWise.Tests/WattWise.Tests.csproj` and `dotnet build backend/WattWise.API/WattWise.API.csproj`; install `ml-service/requirements.txt` in a dedicated Python environment and run `python -m unittest discover -s tests -p test_ml_service.py`. No local dependency installs or tests were run for this architecture change.
+The CI workflow defines the toolchain versions and dependency installation steps. With the .NET SDK and dependencies already available, run `dotnet test backend/WattWise.Tests/WattWise.Tests.csproj --no-restore` for the schedule, validation, and migration tests.
 
 ## Documentation
 

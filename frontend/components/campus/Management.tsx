@@ -99,11 +99,12 @@ export function Users() {
   </Panel>;
 }
 
-type Metric = number | string | boolean | null;
+type Metric = number | string | boolean | null | object;
 type Evaluation = { datasetSource: string; createdAt: string; metrics: Record<string, Metric> };
 export function Models({ mode }: { mode: "datasets" | "training" | "performance" }) {
   const { admin, version } = useWorkspace();
   const installed = useQuery<Evaluation | null>(mode === "performance" ? "reports/model/json" : null, version);
+  const ashrae = useQuery<Evaluation | null>(mode === "performance" ? "reports/model/json?kind=ashrae" : null, version);
   const evaluation = useQuery<Record<string, Metric>>(mode === "performance" ? "intelligence/anomaly-evaluation" : null);
   if (mode === "training") return <ModelTools isAdmin={admin}/>;
   if (mode === "datasets") return <Panel title="Dataset templates" description="Use the available headers to prepare imports. Demo readings and the thermal sample are synthetic." action={<Database size={19} className="text-forest"/>}>
@@ -114,10 +115,11 @@ export function Models({ mode }: { mode: "datasets" | "training" | "performance"
       ].map(([label, href]) => <li key={label}><span>{label}</span><Download href={href}>CSV</Download></li>)}
     </ul><div className="ww-panel-body"><Link className="ww-link" href="/dashboard/training">Open model training</Link></div>
   </Panel>;
-  const flatten = (values?: Record<string, Metric>) => Object.entries(values ?? {}).map(([key, value]) => ({ key, value }));
+  const flatten = (values?: Record<string, Metric>) => Object.entries(values ?? {}).filter(([key]) => key !== "recent").map(([key, value]) => ({ key, value }));
   const columns = [
     { title: "Metric", render: (row: { key: string; value: Metric }) => row.key.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2") },
-    { title: "Value", render: (row: { key: string; value: Metric }) => typeof row.value === "number" ? number(row.value, 4) : String(row.value ?? "—") }
+    { title: "Value", render: (row: { key: string; value: Metric }) => typeof row.value === "number" ? number(row.value, 4)
+      : row.value && typeof row.value === "object" ? JSON.stringify(row.value) : String(row.value ?? "—") }
   ];
   return <>
     <Panel title="Thermal model holdout performance" description={installed.data ? `${installed.data.datasetSource} · ${new Date(installed.data.createdAt).toLocaleString()}` : "Train a thermal model to save its holdout metrics."}
@@ -126,7 +128,14 @@ export function Models({ mode }: { mode: "datasets" | "training" | "performance"
         <Table rows={flatten(installed.data?.metrics)} rowKey={row => row.key} columns={columns}/>
       </Feedback>
     </Panel>
-    <Panel title="Anomaly detector evaluation" description="Reproducible evaluation with independently generated energy profiles and injected load spikes.">
+    <Panel title="ASHRAE forecast holdout performance" description={ashrae.data?.datasetSource ?? "Evaluate a meter and weather dataset to save forecast and baseline metrics."}
+      action={ashrae.data && <div className="flex gap-2"><Download href={`${proxy}reports/model/csv?kind=ashrae`}>CSV</Download><Download href={`${proxy}reports/model/pdf?kind=ashrae`}>PDF</Download></div>}>
+      <Feedback loading={ashrae.loading} error={ashrae.error} empty={!ashrae.data ? "No saved meter forecast evaluation." : undefined}>
+        <Table rows={flatten(ashrae.data?.metrics)} rowKey={row => row.key} columns={columns}/>
+      </Feedback>
+    </Panel>
+    <Panel title="Anomaly detector evaluation" description="Reproducible evaluation with independently generated energy profiles and injected load spikes."
+      action={<div className="flex gap-2"><Download href={`${proxy}intelligence/anomaly-evaluation/csv`}>CSV</Download><Download href={`${proxy}intelligence/anomaly-evaluation/pdf`}>PDF</Download></div>}>
       <Feedback loading={evaluation.loading} error={evaluation.error}><Table rows={flatten(evaluation.data)} rowKey={row => row.key} columns={columns}/></Feedback>
     </Panel>
   </>;

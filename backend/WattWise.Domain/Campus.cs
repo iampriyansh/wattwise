@@ -14,6 +14,7 @@ public sealed class Campus : CampusRecord
     [Required, StringLength(100)] public string TimeZone { get; set; } = "UTC";
     [Range(-90d, 90d)] public double Latitude { get; set; }
     [Range(-180d, 180d)] public double Longitude { get; set; }
+    public bool WeatherEnabled { get; set; }
     [RegularExpression("[A-Z]{3}")] public string Currency { get; set; } = "INR";
     public bool Synthetic { get; set; }
 }
@@ -57,7 +58,7 @@ public sealed class TimetableSlot : CampusRecord
     public Guid RoomId { get; set; }
     [Range(0, 6)] public int Weekday { get; set; }
     public DateOnly? Date { get; set; }
-    [RegularExpression("class|event|holiday")] public string Kind { get; set; } = "class";
+    [Required, RegularExpression("class|event|holiday")] public string Kind { get; set; } = "class";
     [Required, StringLength(160)] public string Subject { get; set; } = "";
     [StringLength(160)] public string Faculty { get; set; } = "";
     [Range(0, 1439)] public int StartMinute { get; set; }

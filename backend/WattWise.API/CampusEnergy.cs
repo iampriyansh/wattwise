@@ -52,17 +52,11 @@ public sealed class CampusEnergy(WattWiseDbContext db)
         var occupancy = new List<OccupancyCell>();
         var scheduled = new Dictionary<DateTimeOffset, int>();
         var projected = new Dictionary<DateTimeOffset, (double Energy, int Rooms)>();
-        var forecastStart = RoomSchedule.Midnight(forecastDate, zone);
-        var forecastEnd = RoomSchedule.Midnight(forecastDate.AddDays(1), zone);
-        var weekday = (int)forecastDate.DayOfWeek;
-        var slots = (await db.Set<TimetableSlot>().AsNoTracking().Where(x => keys.Contains(x.RoomId) &&
-            (x.Date == forecastDate || (x.Date == null && x.Weekday == weekday))).ToListAsync(ct)).ToLookup(x => x.RoomId);
-        var recorded = (await db.Set<OccupancyRecord>().AsNoTracking().Where(x => keys.Contains(x.RoomId) &&
-            x.Hour >= forecastStart && x.Hour < forecastEnd).ToListAsync(ct)).ToLookup(x => x.RoomId);
+        var roomHours = await RoomContext.OccupancyFor(db, keys, forecastDate, zone, ct);
         foreach (var context in contexts.Values.OrderBy(x => x.Building.Name).ThenBy(x => x.Room.Number))
         {
             var room = context.Room;
-            foreach (var hour in RoomSchedule.Estimate(forecastDate, zone, slots[room.Id].ToArray(), recorded[room.Id].ToArray()))
+            foreach (var hour in roomHours[room.Id])
             {
                 occupancy.Add(new(room.Id, $"{context.Building.Code} / {room.Name}", hour.Hour, hour.Effective, hour.Source));
                 scheduled[hour.Hour] = scheduled.GetValueOrDefault(hour.Hour) + hour.Scheduled;

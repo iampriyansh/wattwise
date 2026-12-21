@@ -54,5 +54,6 @@ internal static class CampusModel
         builder.Entity<NotificationReceipt>().HasIndex(x => new { x.NotificationId, x.UserId }).IsUnique();
         builder.Entity<Recommendation>().Property(x => x.Status).IsConcurrencyToken();
         builder.Entity<Notification>().HasIndex(x => x.EventKey).IsUnique();
+        builder.Entity<ForecastEvaluation>().ToTable("ForecastEvaluations").HasIndex(x => x.CreatedAt);
     }
 }

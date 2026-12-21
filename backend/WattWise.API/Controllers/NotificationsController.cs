@@ -9,7 +9,7 @@ using WattWise.Infrastructure;
 namespace WattWise.API.Controllers;
 
 [ApiController, Route("api/notifications"), Authorize]
-public sealed class NotificationsController(WattWiseDbContext db) : ControllerBase
+public sealed class NotificationsController(WattWiseDbContext db, OperatingSchedules schedules) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(string? kind, bool unread = false, CancellationToken ct = default)
@@ -48,35 +48,8 @@ public sealed class NotificationsController(WattWiseDbContext db) : ControllerBa
     }
 
     [HttpGet("upcoming")]
-    public async Task<IActionResult> Upcoming(CancellationToken ct)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var rooms = await RoomContext.Query(db).AsNoTracking().ToListAsync(ct);
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var earliest = today.AddDays(-1);
-        var latest = today.AddDays(2);
-        var entries = (await db.Set<TimetableSlot>().AsNoTracking().Where(x => x.Date == null ||
-            (x.Date >= earliest && x.Date <= latest)).ToListAsync(ct)).ToLookup(x => x.RoomId);
-        var upcoming = rooms.SelectMany(room =>
-        {
-            var localDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, room.Zone).DateTime);
-            return Enumerable.Range(0, 3).SelectMany(offset =>
-            {
-                var date = localDay.AddDays(offset);
-                var slots = entries[room.Room.Id].Where(x => x.Date == date ||
-                    (x.Date == null && x.Weekday == (int)date.DayOfWeek)).ToArray();
-                var holiday = slots.Any(x => x.Kind == "holiday");
-                return slots.Where(x => x.Kind == "event" || (!holiday && x.Kind == "class")).Select(x =>
-                {
-                    var local = date.ToDateTime(TimeOnly.MinValue).AddMinutes(x.StartMinute);
-                    var start = room.Zone.IsInvalidTime(local) ? DateTimeOffset.MinValue :
-                        new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, room.Zone));
-                    return new { start, room.Room.Id, Room = room.Room.Name, x.Subject, x.Kind, x.Occupants };
-                });
-            });
-        }).Where(x => x.start >= now && x.start <= now.AddHours(24)).OrderBy(x => x.start).Take(100);
-        return Ok(upcoming);
-    }
+    public async Task<IActionResult> Upcoming(CancellationToken ct) =>
+        Ok((await schedules.Upcoming(DateTimeOffset.UtcNow, ct)).Take(100));
 }
 
-public sealed record NotificationState([property: Required, RegularExpression("read|unread|acknowledged")] string Status);
+public sealed record NotificationState([Required, RegularExpression("read|unread|acknowledged")] string Status);

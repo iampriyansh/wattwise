@@ -56,9 +56,14 @@ public sealed class MlController(IMlOperations ml, WattWiseDbContext db) : Contr
             await stream.CopyToAsync(memory, cancellationToken);
             return memory.ToArray();
         }
-        return Ok(await ml.ForecastAshraeAsync(await Read(trainFile, ct), trainFile.FileName,
+        var result = await ml.ForecastAshraeAsync(await Read(trainFile, ct), trainFile.FileName,
             await Read(weatherFile, ct), weatherFile.FileName,
             metadataFile is null ? null : await Read(metadataFile, ct), metadataFile?.FileName ?? "metadata.csv",
-            buildingId, siteId, ct));
+            buildingId, siteId, ct);
+        db.Add(new ForecastEvaluation { DatasetSource = "User-supplied ASHRAE meter and weather CSVs", MetricsJson = result.GetRawText() });
+        db.Add(new Notification { Kind = "model evaluation", Title = "ASHRAE forecast evaluation complete",
+            Detail = "Meter forecast and baseline metrics are available in Model Performance." });
+        await db.SaveChangesAsync(ct);
+        return Ok(result);
     }
 }

@@ -46,14 +46,42 @@ public sealed class EnergyController(WattWiseDbContext db, CampusEnergy energy, 
             return BadRequest(new { error = "Enter a measured or estimated reading with a timestamp." });
         var hour = reading.Hour.ToUniversalTime();
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(hour, context.Zone).DateTime);
+        if (!CampusEnergy.Valid(date, date, "measured")) return BadRequest(new { error = "Timestamp is outside the supported campus date range." });
         if ((hour - RoomSchedule.Midnight(date, context.Zone)).Ticks % TimeSpan.TicksPerHour != 0)
             return BadRequest(new { error = "Use a campus-local hourly timestamp." });
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "EnergyReadings" ("Id","RoomId","Hour","Source","HvacKwh","LightingKwh","EquipmentKwh","IndoorC")
-            VALUES ({Guid.NewGuid()},{reading.RoomId},{hour},{reading.Source},{reading.HvacKwh},{reading.LightingKwh},{reading.EquipmentKwh},{reading.IndoorC})
-            ON CONFLICT ("RoomId","Hour","Source") DO UPDATE SET "HvacKwh" = EXCLUDED."HvacKwh",
-                "LightingKwh" = EXCLUDED."LightingKwh", "EquipmentKwh" = EXCLUDED."EquipmentKwh", "IndoorC" = EXCLUDED."IndoorC"
-            """, ct);
-        return Ok();
+        reading.Hour = hour;
+        await WattWise.Infrastructure.RoomReadings.Upsert(db, reading, ct);
+        return NoContent();
+    }
+
+    [HttpPost("estimate"), Authorize(Roles = "administrator,facility_manager")]
+    public async Task<IActionResult> Estimate(RoomEnergyEstimate request, CancellationToken ct)
+    {
+        if (!CampusEnergy.Valid(request.Date, request.Date, "estimated"))
+            return BadRequest(new { error = "Select a valid estimation date." });
+        var context = await RoomContext.Find(db, request.RoomId, ct);
+        if (context is null) return NotFound();
+        var occupancy = await context.Occupancy(db, request.Date, ct);
+        var inventory = await db.Set<Equipment>().Where(x => x.RoomId == request.RoomId).ToArrayAsync(ct);
+        if (inventory.Length == 0) return UnprocessableEntity(new { error = "Add room equipment before calculating an estimate." });
+        double Rating(string kind) => inventory.Where(x => x.Category == kind).Sum(x => x.Quantity * x.RatedKw);
+        var hvac = Rating("hvac");
+        var lighting = Rating("lighting");
+        var computers = Rating("computer");
+        var other = Rating("other");
+        var readings = occupancy.Select(hour =>
+        {
+            var occupied = hour.Effective > 0;
+            return new EnergyReading { RoomId = request.RoomId, Hour = hour.Hour, Source = "estimated",
+                HvacKwh = occupied ? hvac * 0.65 : 0, LightingKwh = occupied ? lighting : 0,
+                EquipmentKwh = occupied ? computers * 0.8 + other * 0.65 : computers * 0.03 + other * 0.05 };
+        }).ToArray();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach (var reading in readings) await RoomReadings.Upsert(db, reading, ct);
+        await transaction.CommitAsync(ct);
+        return Ok(new { hours = readings.Length, source = "estimated",
+            methodology = "Rated hourly loads using occupied and standby equipment duty factors." });
     }
 }
+
+public sealed record RoomEnergyEstimate(Guid RoomId, DateOnly Date);

@@ -7,18 +7,20 @@ import { Card } from "@/components/ui/card";
 import { request } from "@/lib/campus";
 
 export function useQuery<T>(path: string | null, version = 0) {
-  const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key: "" });
+  const [state, setState] = useState<{ key: string; path: string | null; data?: T; error?: string }>({ key: "", path: null });
   const key = path === null ? "" : `${version}:${path}`;
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
-    request<T>(path, { signal: controller.signal }).then(data => setState({ key, data })).catch(error => {
-      if (!controller.signal.aborted) setState({ key, error: error.message });
+    request<T>(path, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setState({ key, path, data });
+    }).catch(error => {
+      if (!controller.signal.aborted) setState({ key, path, error: error.message });
     });
     return () => controller.abort();
   }, [key, path]);
-  return { data: state.key === key ? state.data : undefined, error: state.key === key ? state.error : undefined,
-    loading: Boolean(path && state.key !== key) };
+  return { data: state.path === path ? state.data : undefined, error: state.key === key ? state.error : undefined,
+    loading: Boolean(path && state.key !== key && (state.path !== path || state.data === undefined)) };
 }
 
 export function Panel({ title, description, action, children, className = "" }: { title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string }) {

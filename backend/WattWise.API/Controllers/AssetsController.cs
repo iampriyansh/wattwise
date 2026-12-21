@@ -35,7 +35,7 @@ public sealed class AssetsController(WattWiseDbContext db) : ControllerBase
             var existing = await db.Set<Campus>().FindAsync([campusId], ct);
             if (existing is null) return NotFound();
             item.Synthetic = existing.Synthetic;
-            if (existing.Latitude != item.Latitude || existing.Longitude != item.Longitude)
+            if (existing.Latitude != item.Latitude || existing.Longitude != item.Longitude || existing.WeatherEnabled != item.WeatherEnabled)
                 db.RemoveRange(await db.Set<WeatherReading>().Where(x => x.CampusId == id).ToListAsync(ct));
             var buildings = await db.Buildings.Where(x => x.CampusId == id).ToListAsync(ct);
             foreach (var building in buildings) building.Campus = item.Name;
@@ -52,9 +52,13 @@ public sealed class AssetsController(WattWiseDbContext db) : ControllerBase
     {
         if (item.OpenHour >= item.CloseHour || item.MinComfortC >= item.MaxComfortC)
             return BadRequest(new { error = "Closing hour and maximum comfort temperature must exceed their lower limits." });
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(901372)", ct);
         if (id.HasValue && await db.Set<TimetableSlot>().AnyAsync(x => x.RoomId == id && x.Occupants > item.Capacity, ct))
             return Conflict(new { error = "Existing timetable entries exceed the proposed room capacity." });
-        return await Save(id, item, ct);
+        var result = await Save(id, item, ct);
+        if (result is OkObjectResult) await transaction.CommitAsync(ct);
+        return result;
     }
 
     [HttpPost("equipment"), HttpPut("equipment/{id:guid}"), Authorize(Roles = "administrator,facility_manager")]

@@ -25,13 +25,35 @@ public sealed class TimetableController(WattWiseDbContext db) : ControllerBase
     [HttpPost, HttpPut("{id:guid}"), Authorize(Roles = Managers)]
     public Task<IActionResult> Save(Guid? id, TimetableSlot item, CancellationToken ct) => SaveSlots([item], id, ct);
 
+    [HttpPost("holidays"), Authorize(Roles = Managers)]
+    public async Task<IActionResult> CampusHoliday(CampusHolidayRequest request, CancellationToken ct)
+    {
+        if (!CampusEnergy.Valid(request.Date, request.Date, "estimated"))
+            return BadRequest(new { error = "Select a valid holiday date." });
+        var ids = await RoomContext.Query(db).Where(x => x.Campus.Id == request.CampusId).Select(x => x.Room.Id).ToArrayAsync(ct);
+        if (ids.Length == 0) return BadRequest(new { error = "The campus has no registered rooms." });
+        return await SaveSlots(ids.Select(id => new TimetableSlot { RoomId = id, Date = request.Date, Kind = "holiday",
+            Subject = request.Subject.Trim(), StartMinute = 0, EndMinute = 1440 }).ToArray(), null, ct);
+    }
+
     [HttpDelete("{id:guid}"), Authorize(Roles = Managers)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(901372)", ct);
         var item = await db.Set<TimetableSlot>().FindAsync([id], ct);
         if (item is null) return NotFound();
+        if (item.Kind == "holiday")
+        {
+            var entries = await db.Set<TimetableSlot>().Where(x => x.RoomId == item.RoomId && x.Id != id &&
+                (x.Date == item.Date || x.Date == null)).ToListAsync(ct);
+            if (entries.Where(x => x.Date == item.Date && x.Kind == "event")
+                .Any(special => entries.Any(entry => entry.Kind == "class" && RoomSchedule.Conflicts(special, entry, entries))))
+                return Conflict(new { error = "Removing this holiday would restore a class that overlaps a special event." });
+        }
         db.Remove(item);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return NoContent();
     }
 
@@ -87,6 +109,19 @@ public sealed class TimetableController(WattWiseDbContext db) : ControllerBase
         return Ok(await context.Occupancy(db, date, ct));
     }
 
+    [HttpGet("occupancy")]
+    public async Task<IActionResult> BuildingOccupancy(Guid buildingId, Guid? floorId, DateOnly date, CancellationToken ct)
+    {
+        if (!CampusEnergy.Valid(date, date, "estimated")) return BadRequest(new { error = "Select a valid campus date." });
+        var building = await db.Buildings.FindAsync([buildingId], ct);
+        if (building?.CampusId is not Guid campusId) return NotFound();
+        var campus = await db.Set<Campus>().FindAsync([campusId], ct);
+        if (campus is null) return NotFound();
+        var ids = await RoomContext.Query(db).Where(x => x.Building.Id == buildingId &&
+            (floorId == null || x.Floor.Id == floorId)).Select(x => x.Room.Id).ToArrayAsync(ct);
+        return Ok(await RoomContext.OccupancyFor(db, ids, date, TimeZoneInfo.FindSystemTimeZoneById(campus.TimeZone), ct));
+    }
+
     [HttpPost("occupancy"), Authorize(Roles = Managers)]
     public async Task<IActionResult> RecordOccupancy(OccupancyRecord record, CancellationToken ct)
     {
@@ -97,8 +132,8 @@ public sealed class TimetableController(WattWiseDbContext db) : ControllerBase
             return BadRequest(new { error = "Provide a minute-aligned timestamp, measured or override source, and a count within room capacity." });
         record.Hour = record.Hour.ToUniversalTime();
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(record.Hour, context.Zone).DateTime);
-        var start = RoomSchedule.Midnight(date, context.Zone);
         if (!CampusEnergy.Valid(date, date, "estimated")) return BadRequest(new { error = "Timestamp is outside the supported campus date range." });
+        var start = RoomSchedule.Midnight(date, context.Zone);
         if ((record.Hour - start).Ticks % TimeSpan.TicksPerHour != 0)
             return BadRequest(new { error = "Use the start of a campus occupancy hour." });
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -135,7 +170,15 @@ public sealed class TimetableController(WattWiseDbContext db) : ControllerBase
                 item.StartMinute >= item.EndMinute || (item.Kind != "class" && item.Date is null) ||
                 (item.Kind == "holiday" && (item.StartMinute != 0 || item.EndMinute != 1440 || item.Occupants != 0)))
                 return BadRequest(new { error = $"Invalid room, time range, or occupancy for '{item.Subject}'. Events need a date and holidays cover the whole day." });
-            var conflict = scheduled.FirstOrDefault(x => RoomSchedule.Conflicts(x, item));
+        }
+        var holidays = scheduled.Concat(items).Where(x => x.Kind == "holiday").ToArray();
+        if (existing?.Kind == "holiday" && (items[0].Kind != "holiday" || items[0].RoomId != existing.RoomId || items[0].Date != existing.Date))
+            return Conflict(new { error = "Delete this holiday before changing its room, date or type." });
+        foreach (var item in items)
+        {
+            if (item.Kind == "holiday" && scheduled.Any(x => x.Kind == "holiday" && x.RoomId == item.RoomId && x.Date == item.Date))
+                return Conflict(new { error = $"A holiday is already recorded for at least one of the selected rooms on {item.Date:yyyy-MM-dd}." });
+            var conflict = scheduled.FirstOrDefault(x => RoomSchedule.Conflicts(x, item, holidays));
             if (conflict is not null)
                 return Conflict(new { error = $"'{item.Subject}' overlaps '{conflict.Subject}' in the same room." });
             item.Id = id ?? Guid.NewGuid();
@@ -148,3 +191,5 @@ public sealed class TimetableController(WattWiseDbContext db) : ControllerBase
         return Ok(items);
     }
 }
+
+public sealed record CampusHolidayRequest(Guid CampusId, DateOnly Date, [Required, StringLength(160)] string Subject);

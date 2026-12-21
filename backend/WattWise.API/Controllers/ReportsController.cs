@@ -86,19 +86,25 @@ public sealed class ReportsController(WattWiseDbContext db, CampusEnergy energy)
     }
 
     [HttpGet("model/{format}"), Authorize(Roles = "administrator")]
-    public async Task<IActionResult> Model(string format, CancellationToken ct)
+    public async Task<IActionResult> Model(string format, CancellationToken ct, string kind = "thermal")
     {
-        if (format is not ("csv" or "pdf" or "json")) return BadRequest();
-        var artifact = await db.ModelArtifacts.AsNoTracking().Where(x => x.Name == "thermal-twin")
-            .Select(x => new { x.EvaluationJson, x.DatasetSource, x.CreatedAt }).SingleOrDefaultAsync(ct);
+        if (format is not ("csv" or "pdf" or "json") || kind is not ("thermal" or "ashrae")) return BadRequest();
+        var artifact = kind == "ashrae"
+            ? await db.Set<ForecastEvaluation>().AsNoTracking().OrderByDescending(x => x.CreatedAt)
+                .Select(x => new Evaluation(x.MetricsJson, x.DatasetSource, x.CreatedAt)).FirstOrDefaultAsync(ct)
+            : await db.ModelArtifacts.AsNoTracking().Where(x => x.Name == "thermal-twin")
+                .Select(x => new Evaluation(x.EvaluationJson, x.DatasetSource, x.CreatedAt)).SingleOrDefaultAsync(ct);
         if (format == "json") return Ok(artifact?.EvaluationJson is string json
             ? new { artifact.DatasetSource, artifact.CreatedAt, Metrics = (JsonElement?)JsonSerializer.Deserialize<JsonElement>(json) }
             : null);
         var rows = artifact?.EvaluationJson is string evaluation
             ? JsonSerializer.Deserialize<JsonElement>(evaluation).EnumerateObject().Select(x =>
-                new[] { artifact.DatasetSource, artifact.CreatedAt.ToString("O"), x.Name, x.Value.ToString() }).ToArray() : [];
-        return ReportFiles.Create("wattwise-model-evaluation", format, ["Dataset", "Training timestamp", "Metric", "Value"], rows);
+                new[] { artifact.DatasetSource, artifact.CreatedAt.ToString("O"), x.Name, x.Value.ToString() })
+                .Where(x => x[2] != "recent").ToArray() : [];
+        return ReportFiles.Create($"wattwise-{kind}-evaluation", format, ["Dataset", "Evaluation timestamp", "Metric", "Value"], rows);
     }
+
+    private sealed record Evaluation(string? EvaluationJson, string DatasetSource, DateTimeOffset CreatedAt);
 
     [HttpGet("scenarios.csv")]
     public async Task<IActionResult> ScenarioCsv(CancellationToken ct)

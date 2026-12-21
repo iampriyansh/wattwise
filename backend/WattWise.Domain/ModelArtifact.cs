@@ -1,5 +1,13 @@
 namespace WattWise.Domain;
 
+public sealed class ForecastEvaluation
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string DatasetSource { get; set; } = "";
+    public string MetricsJson { get; set; } = "";
+}
+
 public sealed class ModelArtifact
 {
     public string? EvaluationJson { get; set; }

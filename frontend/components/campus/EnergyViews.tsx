@@ -7,6 +7,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContai
 import { type Cell, type EnergyGroup, type Summary, dateAt, number, proxy, time, unit } from "@/lib/campus";
 import { Badge, Download, Feedback, Field, Panel, Table, field, useQuery } from "./controls";
 import { useWorkspace } from "./Workspace";
+import { Readings } from "./Readings";
 
 export function EnergyView({ mode }: { mode: "overview" | "analytics" | "reports" }) {
   const { campus } = useWorkspace();
@@ -106,6 +107,7 @@ function EnergySelection({ mode }: { mode: "overview" | "analytics" | "reports" 
         </>}
       </>}
     </Feedback>
+    {mode === "analytics" && <Readings/>}
   </>;
 }
 
@@ -164,7 +166,7 @@ function Heatmap({ cells, zone }: { cells: Cell[]; zone: string }) {
   const rooms = [...new Map(cells.map(cell => [cell.roomId, cell.room]))];
   const pages = Math.ceil(rooms.length / 7);
   const index = Math.min(page, pages - 1);
-  const maximum = Math.max(1, ...cells.map(cell => cell.occupants));
+  const maximum = cells.reduce((peak, cell) => Math.max(peak, cell.occupants), 1);
   return <div className="ww-panel-body"><div className="overflow-auto"><table className="ww-heat"><thead><tr><th scope="col">Room</th>
     {hours.map(hour => <th key={hour} scope="col">{time(hour, zone).slice(0, 2)}</th>)}</tr></thead><tbody>
     {rooms.slice(index * 7, index * 7 + 7).map(([id, label]) => <tr key={id}><th scope="row">{label}</th>{cells.filter(cell => cell.roomId === id).map(cell =>

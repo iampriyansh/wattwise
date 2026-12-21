@@ -1,4 +1,5 @@
 using System.Text;
+using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -58,14 +59,37 @@ var mlServiceKey = builder.Configuration["ML_SERVICE_API_KEY"];
 if (string.IsNullOrWhiteSpace(mlServiceKey) || Encoding.UTF8.GetByteCount(mlServiceKey) < 32)
     throw new InvalidOperationException("ML_SERVICE_API_KEY must contain at least 32 bytes.");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+{
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuer = true, ValidIssuer = builder.Configuration["JWT_ISSUER"] ?? "wattwise-api",
         ValidateAudience = true, ValidAudience = builder.Configuration["JWT_AUDIENCE"] ?? "wattwise-web",
         ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
         ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(30),
-        RoleClaimType = System.Security.Claims.ClaimTypes.Role
-    });
+        RoleClaimType = ClaimTypes.Role
+    };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            if (context.Principal?.Identity is not ClaimsIdentity identity ||
+                identity.FindFirst(ClaimTypes.NameIdentifier) is not { } subject)
+            {
+                context.Fail("Missing account identity.");
+                return;
+            }
+            var users = context.HttpContext.RequestServices.GetRequiredService<UserManager<WattWiseUser>>();
+            var user = await users.FindByIdAsync(subject.Value);
+            if (user is null || await users.IsLockedOutAsync(user))
+            {
+                context.Fail("Account is unavailable.");
+                return;
+            }
+            foreach (var role in identity.FindAll(ClaimTypes.Role).ToArray()) identity.RemoveClaim(role);
+            identity.AddClaims((await users.GetRolesAsync(user)).Select(role => new Claim(ClaimTypes.Role, role)));
+        }
+    };
+});
 builder.Services.AddAuthorization();
 builder.Services.AddHttpClient("weather", client =>
 {
@@ -75,6 +99,8 @@ builder.Services.AddHttpClient("weather", client =>
 builder.Services.AddScoped<CampusWeather>();
 builder.Services.AddScoped<CampusDemo>();
 builder.Services.AddScoped<CampusEnergy>();
+builder.Services.AddScoped<OperatingSchedules>();
+builder.Services.AddHostedService<OperatingScheduleWorker>();
 builder.Services.AddHttpClient("room-ml", client =>
 {
     var address = builder.Configuration["ML_SERVICE_URL"] ?? "http://localhost:8100";
