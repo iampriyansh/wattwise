@@ -7,7 +7,7 @@ public sealed record SimulationRequest(Guid BuildingId, string Name, double Outd
     int OpenHour = 8, int CloseHour = 18, double HvacCapacityKwh = 55, double TariffPerKwh = 8, double CarbonKgPerKwh = 0.7);
 public sealed record CreateBuildingRequest(string Code, string Name, string Campus, double FloorAreaM2,
     int OccupancyCapacity, int OpenHour = 8, int CloseHour = 18, double HvacCapacityKwh = 55,
-    double TariffPerKwh = 8, double CarbonKgPerKwh = 0.7);
+    double TariffPerKwh = 8, double CarbonKgPerKwh = 0.7, Guid? CampusId = null);
 public sealed record SimulationResult(string ScenarioId, double BaselineEnergyKwh, double OptimizedEnergyKwh,
     double PredictedIndoorC, int HvacStartHour, int HvacEndHour, bool OccupancyBasedLighting,
     string ModelSource, string[] Limitations);
@@ -32,7 +32,7 @@ public sealed class CreateBuildingValidator : AbstractValidator<CreateBuildingRe
     {
         RuleFor(x => x.Code).Must(x => !string.IsNullOrWhiteSpace(x)).MaximumLength(40);
         RuleFor(x => x.Name).Must(x => !string.IsNullOrWhiteSpace(x)).MaximumLength(160);
-        RuleFor(x => x.Campus).Must(x => !string.IsNullOrWhiteSpace(x)).MaximumLength(160);
+        RuleFor(x => x.Campus).Must(x => !string.IsNullOrWhiteSpace(x)).MaximumLength(160).When(x => x.CampusId is null);
         RuleFor(x => x.FloorAreaM2).GreaterThan(0).LessThanOrEqualTo(1_000_000);
         RuleFor(x => x.OccupancyCapacity).InclusiveBetween(0, 100_000);
         RuleFor(x => x.OpenHour).InclusiveBetween(0, 23);

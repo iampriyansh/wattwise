@@ -14,7 +14,7 @@ async function forward(request: NextRequest) {
     const payload = await upstream.arrayBuffer();
     const responseHeaders = new Headers({ "content-type": upstream.headers.get("content-type") ?? "application/json" });
     const disposition = upstream.headers.get("content-disposition"); if (disposition) responseHeaders.set("content-disposition", disposition);
-    return new NextResponse(payload, { status: upstream.status, headers: responseHeaders });
+    return new NextResponse([204, 205, 304].includes(upstream.status) ? null : payload, { status: upstream.status, headers: responseHeaders });
   } catch { return NextResponse.json({ error: "WattWise API is unavailable." }, { status: 503 }); }
 }
-export { forward as GET, forward as POST, forward as PATCH };
+export { forward as GET, forward as POST, forward as PATCH, forward as PUT, forward as DELETE };

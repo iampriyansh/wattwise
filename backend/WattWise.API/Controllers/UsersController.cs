@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,9 +7,11 @@ using WattWise.Infrastructure;
 
 namespace WattWise.API.Controllers;
 
-public sealed record CreateUserRequest(string Email, string DisplayName, string Password, string Role);
+public sealed record CreateUserRequest([property: Required, EmailAddress, StringLength(256)] string Email,
+    [property: Required, StringLength(120)] string DisplayName,
+    [property: Required, StringLength(256, MinimumLength = 12)] string Password, string Role);
 public sealed record ChangeRoleRequest(string Role);
-public sealed record UserSummary(string Id, string? Email, string DisplayName);
+public sealed record UserSummary(string Id, string? Email, string DisplayName, IReadOnlyList<string> Roles);
 
 [ApiController, Route("api/users"), Authorize(Roles = "administrator")]
 public sealed class UsersController(UserManager<WattWiseUser> users, RoleManager<IdentityRole> roles) : ControllerBase
@@ -16,8 +19,14 @@ public sealed class UsersController(UserManager<WattWiseUser> users, RoleManager
     private static readonly string[] AllowedRoles = ["administrator", "facility_manager", "viewer"];
 
     [HttpGet]
-    public async Task<IReadOnlyList<UserSummary>> List(CancellationToken ct) =>
-        await users.Users.AsNoTracking().OrderBy(x => x.Email).Select(x => new UserSummary(x.Id, x.Email, x.DisplayName)).ToListAsync(ct);
+    public async Task<IReadOnlyList<UserSummary>> List(CancellationToken ct)
+    {
+        var accounts = await users.Users.AsNoTracking().OrderBy(x => x.Email).ToListAsync(ct);
+        var summaries = new List<UserSummary>(accounts.Count);
+        foreach (var account in accounts)
+            summaries.Add(new UserSummary(account.Id, account.Email, account.DisplayName, (await users.GetRolesAsync(account)).ToArray()));
+        return summaries;
+    }
 
     [HttpPost]
     public async Task<IActionResult> Create(CreateUserRequest request)

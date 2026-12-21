@@ -2,7 +2,7 @@ name: WattWise architecture CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "ci/campus-operations"]
   pull_request:
   workflow_dispatch:
 
@@ -145,7 +145,8 @@ jobs:
       - name: Wait for Next.js and API
         run: |
           for attempt in $(seq 1 90); do
-            if curl --fail --silent http://127.0.0.1:3000/login >/dev/null && curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then exit 0; fi
+            if curl --fail --silent http://127.0.0.1:3000/login >/dev/null &&
+              docker compose -f docker-compose.yml exec -T frontend node -e 'fetch("http://backend:8080/health").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'; then exit 0; fi
             sleep 2
           done
           docker compose -f docker-compose.yml logs

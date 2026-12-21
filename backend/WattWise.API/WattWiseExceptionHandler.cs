@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using WattWise.Infrastructure;
 
 namespace WattWise.API;
@@ -8,6 +10,17 @@ public sealed class WattWiseExceptionHandler(ILogger<WattWiseExceptionHandler> l
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
+        if (exception is DbUpdateConcurrencyException ||
+            exception is DbUpdateException { InnerException: PostgresException { SqlState: "23503" or "23505" or "23514" } })
+        {
+            context.Response.StatusCode = 409;
+            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = 409,
+                Title = "The change conflicts with an existing or linked record."
+            }, cancellationToken);
+            return true;
+        }
         logger.LogError(exception, "Unhandled request error {TraceId}", context.TraceIdentifier);
         if (exception is MlServiceException mlError)
         {

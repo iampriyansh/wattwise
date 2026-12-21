@@ -6,6 +6,7 @@ public sealed class Building
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Campus { get; set; } = string.Empty;
+    public Guid? CampusId { get; set; }
     public double FloorAreaM2 { get; set; }
     public int OccupancyCapacity { get; set; }
     public int OpenHour { get; set; } = 8;

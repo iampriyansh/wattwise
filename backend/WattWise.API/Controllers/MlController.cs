@@ -26,17 +26,21 @@ public sealed class MlController(IMlOperations ml, WattWiseDbContext db) : Contr
         if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(sha256), System.Text.Encoding.ASCII.GetBytes(computedSha256)))
             return StatusCode(StatusCodes.Status502BadGateway, new { error = "ML service returned a model artifact with an invalid checksum." });
         var record = await db.ModelArtifacts.SingleOrDefaultAsync(x => x.Name == "thermal-twin", ct);
+        var metrics = result.GetProperty("metrics");
         if (record is null)
-            db.ModelArtifacts.Add(new ModelArtifact { Name = "thermal-twin", Data = artifactBytes, Sha256 = sha256, DatasetSource = "User-supplied thermal CSV" });
+            db.ModelArtifacts.Add(new ModelArtifact { Name = "thermal-twin", Data = artifactBytes, Sha256 = sha256, DatasetSource = "User-supplied thermal CSV", EvaluationJson = metrics.GetRawText() });
         else
         {
             record.Data = artifactBytes;
             record.Sha256 = sha256;
             record.DatasetSource = "User-supplied thermal CSV";
             record.CreatedAt = DateTimeOffset.UtcNow;
+            record.EvaluationJson = metrics.GetRawText();
         }
+        db.Add(new Notification { Kind = "model training", Title = "Thermal model training complete",
+            Detail = "The trained thermal model and its holdout evaluation are available." });
         await db.SaveChangesAsync(ct);
-        return Ok(result.GetProperty("metrics"));
+        return Ok(metrics);
     }
 
     [HttpPost("forecast-ashrae"), RequestSizeLimit(95_000_000)]

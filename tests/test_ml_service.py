@@ -55,6 +55,37 @@ class MlServiceTests(unittest.TestCase):
         current = self.client.get("/v1/models/current", headers=headers)
         self.assertEqual(current.json()["sha256"], digest)
 
+    def test_room_profile_respects_installed_capacity_and_reports_comfort(self):
+        headers = {"X-ML-Service-Key": os.environ["ML_SERVICE_API_KEY"]}
+        scenario = {
+            "hours": [{"hour": f"2026-12-21T{hour:02d}:00:00+00:00", "local_hour": hour,
+                       "outdoor_c": 37, "humidity": 60, "occupants": 30 if 9 <= hour < 11 else 0,
+                       "occupancy_source": "scheduled"} for hour in range(24)],
+            "area_m2": 64, "min_comfort_c": 22, "max_comfort_c": 26, "initial_c": 25,
+            "open_hour": 8, "close_hour": 18, "hvac_kw": 2.4, "lighting_kw": 0.5, "computer_kw": 0.3, "other_kw": 0.2,
+        }
+        self.assertEqual(self.client.post("/v1/rooms/optimize", json=scenario).status_code, 401)
+        response = self.client.post("/v1/rooms/optimize", headers=headers, json=scenario)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["source"], "simulated")
+        self.assertEqual(body["optimized"]["occupiedHours"], 2)
+        self.assertGreaterEqual(body["optimized"]["comfortableHours"], body["baseline"]["comfortableHours"])
+        for profile in (body["baseline"], body["optimized"]):
+            for hour in profile["hours"]:
+                self.assertLessEqual(hour["hvacKwh"], 2.4)
+                self.assertGreaterEqual(hour["hvacKwh"], 0)
+                self.assertAlmostEqual(hour["hvacKwh"] + hour["lightingKwh"] + hour["equipmentKwh"], hour["energyKwh"], places=4)
+
+    def test_anomaly_model_is_evaluated_on_labelled_samples(self):
+        headers = {"X-ML-Service-Key": os.environ["ML_SERVICE_API_KEY"]}
+        response = self.client.get("/v1/rooms/anomaly-evaluation", headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        metrics = response.json()
+        self.assertEqual(metrics["injectedEvents"], 30)
+        self.assertGreater(metrics["recall"], 0.75)
+        self.assertGreater(metrics["f1"], 0.7)
+
 
 if __name__ == "__main__":
     unittest.main()

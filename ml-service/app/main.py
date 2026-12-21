@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from .engine import Twin, ashrae, csv_rows, demo
+from .room_operations import router as room_router
 
 app = FastAPI(title="WattWise ML Service", version="1.0.0", docs_url=None, redoc_url=None)
 service_key = os.environ.get("ML_SERVICE_API_KEY", "")
@@ -64,6 +65,9 @@ class RestoreRequest(BaseModel):
 def authorize(x_ml_service_key: Annotated[str | None, Header()] = None):
     if x_ml_service_key is None or not secrets.compare_digest(x_ml_service_key, service_key):
         raise HTTPException(status_code=401, detail="Invalid service credential")
+
+
+app.include_router(room_router, dependencies=[Depends(authorize)])
 
 
 @app.get("/health")

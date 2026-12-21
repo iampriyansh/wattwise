@@ -67,6 +67,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         RoleClaimType = System.Security.Claims.ClaimTypes.Role
     });
 builder.Services.AddAuthorization();
+builder.Services.AddHttpClient("weather", client =>
+{
+    client.BaseAddress = new Uri("https://api.open-meteo.com");
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
+builder.Services.AddScoped<CampusWeather>();
+builder.Services.AddScoped<CampusDemo>();
+builder.Services.AddScoped<CampusEnergy>();
+builder.Services.AddHttpClient("room-ml", client =>
+{
+    var address = builder.Configuration["ML_SERVICE_URL"] ?? "http://localhost:8100";
+    if (!address.Contains("://", StringComparison.Ordinal))
+        address = (builder.Configuration.GetValue<bool>("ML_SERVICE_URL_HTTPS") ? "https://" : "http://") + address;
+    client.BaseAddress = new Uri(address);
+    client.Timeout = TimeSpan.FromSeconds(90);
+    client.DefaultRequestHeaders.Add("X-ML-Service-Key", mlServiceKey);
+});
 builder.Services.AddHttpClient<ISimulationService, PythonMlClient>(client =>
 {
     var address = builder.Configuration["ML_SERVICE_URL"] ?? "http://localhost:8100";

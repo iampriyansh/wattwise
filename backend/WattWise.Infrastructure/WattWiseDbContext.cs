@@ -20,6 +20,7 @@ public sealed class WattWiseDbContext(DbContextOptions<WattWiseDbContext> option
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        CampusModel.Configure(builder);
         builder.Entity<WattWiseUser>().Property(x => x.DisplayName).HasMaxLength(120).IsRequired();
         builder.Entity<WattWiseUser>().HasIndex(x => x.NormalizedEmail).IsUnique().HasDatabaseName("EmailIndex");
         builder.Entity<Building>(entity =>
