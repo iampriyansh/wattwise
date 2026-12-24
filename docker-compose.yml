@@ -7,10 +7,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wattwise -d wattwise"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wattwise", "-d", "wattwise"]
       interval: 5s
       timeout: 5s
       retries: 12
+      start_period: 120s
   ml-service:
     build: ./ml-service
     environment:
