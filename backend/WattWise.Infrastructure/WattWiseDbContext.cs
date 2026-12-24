@@ -37,6 +37,7 @@ public sealed class WattWiseDbContext(DbContextOptions<WattWiseDbContext> option
         });
         builder.Entity<SimulationScenario>(entity =>
         {
+            entity.ToTable("SimulationScenarios");
             entity.HasIndex(x => new { x.BuildingId, x.CreatedAt });
             entity.HasOne<Building>().WithMany().HasForeignKey(x => x.BuildingId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<WattWiseUser>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);

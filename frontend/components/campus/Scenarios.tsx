@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
+import { Button } from "@/components/ui/button";
 import { buildingName, proxy, send, unit } from "@/lib/campus";
 import { Badge, Busy, Download, Feedback, Field, Panel, Table, field, useQuery } from "./controls";
 import { useWorkspace } from "./Workspace";
@@ -16,6 +17,7 @@ export function Scenarios() {
   const saved = useQuery<Saved[]>("scenarios", version);
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState("");
   const current: Result | undefined = result ?? (saved.data?.[0] ? JSON.parse(saved.data[0].resultJson) as Result : undefined);
   async function simulate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true);
@@ -25,6 +27,18 @@ export function Scenarios() {
       setResult(await send<Result>("scenarios", "POST", { ...inputs, buildingId: form.get("buildingId"), name: form.get("name") }));
       refresh(); notify("Scenario calculated.");
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
+  }
+  async function review(row: Saved) {
+    setReviewing(row.id);
+    try {
+      await send(`scenarios/${row.id}/approval`, "PATCH", !row.isApproved);
+      refresh();
+      notify(row.isApproved ? "Scenario approval removed." : "Scenario approved.");
+    } catch (error) {
+      notify((error as Error).message, true);
+    } finally {
+      setReviewing("");
+    }
   }
   return <>
     {manager && <Panel title="Building scenario inputs" description="Single-zone building projection">
@@ -54,7 +68,13 @@ export function Scenarios() {
       <Feedback loading={saved.loading} error={saved.error}><Table rows={saved.data ?? []} rowKey={row => row.id} search={row => row.name} columns={[
         { title: "Name", render: row => <button className="ww-link" onClick={() => setResult(JSON.parse(row.resultJson) as Result)}>{row.name}</button> },
         { title: "Building", render: row => buildings.find(item => item.id === row.buildingId)?.name ?? row.buildingId },
-        { title: "Created", render: row => new Date(row.createdAt).toLocaleString() }, { title: "Status", render: row => row.isApproved ? "Approved" : "Unapproved" }
+        { title: "Created", render: row => new Date(row.createdAt).toLocaleString() },
+        { title: "Status", render: row => row.isApproved ? "Approved" : "Unapproved" },
+        ...(manager ? [{ title: "Review", render: (row: Saved) =>
+          <Button size="sm" variant="outline" disabled={reviewing !== ""} onClick={() => review(row)}>
+            {row.isApproved ? "Remove approval" : "Approve scenario"}
+          </Button>
+        }] : [])
       ]}/></Feedback>
     </Panel>
   </>;
