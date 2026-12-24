@@ -93,9 +93,9 @@ public sealed class PythonMlClient(HttpClient http) : ISimulationService, IMlOpe
         form.Add(new ByteArrayContent(train), "train_file", Path.GetFileName(trainName));
         form.Add(new ByteArrayContent(weather), "weather_file", Path.GetFileName(weatherName));
         if (metadata is not null) form.Add(new ByteArrayContent(metadata), "metadata_file", Path.GetFileName(metadataName));
-        form.Add(new StringContent(buildingId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "building_id");
-        if (siteId.HasValue) form.Add(new StringContent(siteId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)), "site_id");
-        using var response = await http.PostAsync("/v1/ashrae/forecast", form, cancellationToken);
+        var forecastPath = FormattableString.Invariant($"/v1/ashrae/forecast?building_id={buildingId}");
+        if (siteId.HasValue) forecastPath += FormattableString.Invariant($"&site_id={siteId.Value}");
+        using var response = await http.PostAsync(forecastPath, form, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return await ReadJsonAsync(response.Content, cancellationToken);
     }

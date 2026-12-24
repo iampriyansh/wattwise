@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="..\WattWise.Application\WattWise.Application.csproj" />
     <ProjectReference Include="..\WattWise.API\WattWise.API.csproj" />
+    <ProjectReference Include="..\WattWise.Infrastructure\WattWise.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
