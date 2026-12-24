@@ -86,6 +86,21 @@ class MlServiceTests(unittest.TestCase):
         self.assertGreater(metrics["recall"], 0.75)
         self.assertGreater(metrics["f1"], 0.7)
 
+    def test_room_screening_flags_an_equipment_spike_against_matching_hours(self):
+        headers = {"X-ML-Service-Key": os.environ["ML_SERVICE_API_KEY"]}
+        sample = {
+            "local_hour": 10, "source": "synthetic", "occupants": 20,
+            "occupancy_source": "scheduled", "hvac": 1.5, "lighting": 0.4, "equipment": 0.8,
+        }
+        rows = [dict(sample, hour=str(index)) for index in range(264)]
+        rows[-1]["equipment"] = 2.3
+        response = self.client.post("/v1/rooms/anomalies", headers=headers, json={
+            "rows": rows, "min_comfort_c": 22, "max_comfort_c": 26, "open_hour": 8, "close_hour": 18,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([(alert["hour"], alert["kind"]) for alert in response.json()["alerts"]],
+                         [("263", "equipment anomaly")])
+
 
 if __name__ == "__main__":
     unittest.main()

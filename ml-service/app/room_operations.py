@@ -36,6 +36,11 @@ def features(row):
     return [row.hvac, row.lighting, row.equipment, row.occupants, math.sin(angle), math.cos(angle)]
 
 
+def load_limits(reference):
+    lower, upper = np.quantile(reference, [0.25, 0.75], axis=0)
+    return np.maximum(np.max(reference, axis=0), upper + 3 * (upper - lower)) + 0.05
+
+
 @router.post("/v1/rooms/anomalies")
 def anomalies(request: AnomalyRequest):
     rows = request.rows
@@ -60,16 +65,19 @@ def anomalies(request: AnomalyRequest):
             add("after-hours load", "warning", f"{total:.2f} kWh recorded outside operating hours; occupancy source: {row.occupancy_source}.", "Check standby loads and equipment shutdown routines.")
         if row.indoor_c is not None and row.occupants and not request.min_comfort_c <= row.indoor_c <= request.max_comfort_c:
             add("comfort violation", "high", f"{row.indoor_c:.1f} C during occupied hours ({row.occupancy_source}).", "Review cooling capacity, equipment condition and setpoints.")
-        if index in outliers:
-            comparable = [sample for sample in reference if sample.local_hour == row.local_hour and bool(sample.occupants) == bool(row.occupants)]
-            if not comparable:
-                continue
-            equipment_limit = float(np.quantile([sample.equipment for sample in comparable], 0.95))
-            total_limit = float(np.quantile([sample.hvac + sample.lighting + sample.equipment for sample in comparable], 0.95))
-            if row.equipment > equipment_limit * 1.25 + 0.05:
-                add("equipment anomaly", "warning", f"{row.equipment:.2f} kWh equipment load; reference upper bound {equipment_limit:.2f} kWh.", "Inspect high-load equipment or changes in room use.")
-            elif total > total_limit * 1.15 + 0.05:
-                add("high energy use", "warning", f"{total:.2f} kWh; reference upper bound {total_limit:.2f} kWh.", "Compare the meter profile with similar room hours.")
+        comparable = [sample for sample in reference if sample.local_hour == row.local_hour and bool(sample.occupants) == bool(row.occupants)]
+        if len(comparable) < 4:
+            continue
+        loads = np.array([[sample.hvac, sample.lighting, sample.equipment] for sample in comparable])
+        spikes = np.array([row.hvac, row.lighting, row.equipment]) > load_limits(loads)
+        if index not in outliers and not spikes.any():
+            continue
+        equipment_limit = float(np.quantile(loads[:, 2], 0.95))
+        total_limit = float(np.quantile(loads.sum(axis=1), 0.95))
+        if spikes[2] or row.equipment > equipment_limit * 1.25 + 0.05:
+            add("equipment anomaly", "warning", f"{row.equipment:.2f} kWh equipment load; reference upper bound {equipment_limit:.2f} kWh.", "Inspect high-load equipment or changes in room use.")
+        elif spikes.any() or total > total_limit * 1.15 + 0.05:
+            add("high energy use", "warning", f"{total:.2f} kWh total; HVAC, lighting and equipment recorded {row.hvac:.2f}, {row.lighting:.2f} and {row.equipment:.2f} kWh.", "Compare the meter profile with similar room hours.")
     return {"alerts": alerts, "referenceHours": len(reference), "screenedHours": len(recent)}
 
 
@@ -78,11 +86,12 @@ def evaluate_anomalies():
     rng = np.random.default_rng(42)
     train = rng.normal([1.5, 0.4, 0.8], [0.2, 0.06, 0.1], (600, 3))
     normal = rng.normal([1.5, 0.4, 0.8], [0.2, 0.06, 0.1], (180, 3))
-    events = normal[:30].copy()
+    events = rng.normal([1.5, 0.4, 0.8], [0.2, 0.06, 0.1], (30, 3))
     for index, event in enumerate(events):
         event[index % 3] += [2.0, 0.7, 1.5][index % 3]
     forest = IsolationForest(n_estimators=70, contamination=0.03, random_state=42).fit(train)
-    predicted = forest.predict(np.vstack([normal, events])) == -1
+    evaluation = np.vstack([normal, events])
+    predicted = (forest.predict(evaluation) == -1) | (evaluation > load_limits(train)).any(axis=1)
     labels = np.asarray([False] * len(normal) + [True] * len(events))
     precision, recall, f1, _ = precision_recall_fscore_support(labels, predicted, average="binary", zero_division=0)
     return {"dataSource": "synthetic injected load spikes", "trainingHours": len(train), "evaluationHours": len(labels),
