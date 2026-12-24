@@ -10,16 +10,17 @@ flowchart LR
   API -->|HttpClient + service key| ML[Python FastAPI ML service]
   ML --> Thermal[Thermal twin + HVAC/lighting optimizer]
   ML --> Forecast[Energy / ASHRAE meter forecasting]
-  API --> Reports[Scenario history and CSV reports]
+  API --> Reports[Scenario review, operating schedules and CSV/PDF reports]
+  API --> Weather[Open-Meteo forecast]
 ```
 
-Next.js owns the browser session cookie and forwards authenticated API requests server-side. The ASP.NET API verifies JWT signature, issuer, audience, expiry, and role before applying business rules. The ML endpoint requires a service credential and has no browser-facing URL in frontend configuration. PostgreSQL stores user identity, buildings, scenarios, inputs/results, and the current thermal artifact/checksum. If an ML service restarts, the API checks its model version and restores the artifact from PostgreSQL before simulating.
+Next.js owns the browser session cookie and forwards authenticated API requests server-side. ASP.NET validates the session and loads current Identity roles before applying business rules. The ML service requires a separate service credential. PostgreSQL stores campus inventory, schedules, hourly readings, weather provenance, recommendations, notifications, scenarios and the active thermal artifact. The API restores that artifact from PostgreSQL when the ML service reports a different model version.
 
 ## Clean Architecture map
 
 | Layer | Responsibilities |
 | --- | --- |
-| `WattWise.Domain` | Building and simulation scenario entities |
+| `WattWise.Domain` | Campus inventory, timetables, readings, notifications, recommendations and scenarios |
 | `WattWise.Application` | Request/result contracts, simulation service interfaces, FluentValidation rules |
 | `WattWise.Infrastructure` | EF Core context, ASP.NET Identity stores, Npgsql, Python ML HttpClient, migrations |
 | `WattWise.API` | Controllers, JWT/role policies, exception handling, structured logs, CORS, health and Swagger |
@@ -40,6 +41,16 @@ Next.js owns the browser session cookie and forwards authenticated API requests 
 erDiagram
   ASPNET_USERS ||--o{ ASPNET_USER_ROLES : assigned
   ASPNET_ROLES ||--o{ ASPNET_USER_ROLES : grants
+  CAMPUSES ||--o{ BUILDINGS : contains
+  BUILDINGS ||--o{ FLOORS : contains
+  FLOORS ||--o{ ROOMS : contains
+  ROOMS ||--o{ EQUIPMENT : contains
+  ROOMS ||--o{ TIMETABLE_SLOTS : schedules
+  ROOMS ||--o{ OCCUPANCY_RECORDS : records
+  ROOMS ||--o{ ENERGY_READINGS : records
+  ROOMS ||--o{ RECOMMENDATIONS : receives
+  CAMPUSES ||--o{ WEATHER_READINGS : caches
+  CAMPUSES ||--o{ NOTIFICATIONS : emits
   BUILDINGS ||--o{ SIMULATION_SCENARIOS : has
   ASPNET_USERS ||--o{ SIMULATION_SCENARIOS : creates
   ASPNET_USERS { string Id PK string Email string DisplayName }

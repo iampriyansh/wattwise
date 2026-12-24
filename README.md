@@ -21,7 +21,7 @@ WattWise/
 └── docker-compose.yml              # Three services and local PostgreSQL
 ```
 
-The previous Vite UI and Python FastAPI monolith are still present as migration reference: `frontend/src/`, `backend/main.py`, `backend/api/`, and the old root `Dockerfile`/`compose.yaml`. They are not part of the new .NET/Next deployment path. Use `frontend/app/`, `backend/WattWise.*`, `ml-service/`, the individual service Dockerfiles, and root `docker-compose.yml` for the new architecture. The legacy source cleanup is pending a verified replacement build.
+Docker Compose discovers `docker-compose.yml` by default. The Vite and Python monolith source and `compose.legacy.yaml` are historical references for the migration.
 
 ## Run the stack with Docker Compose
 
@@ -36,7 +36,7 @@ BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-long-unique-password
 ```
 
 ```powershell
-docker compose -f docker-compose.yml up --build
+docker compose up --build
 ```
 
 Open `http://localhost:3000` and sign in with the configured bootstrap administrator. PostgreSQL migrations run when the API starts. Select **Load demo campus** on the empty dashboard or in **Settings** to create a synthetic campus with three buildings, nine floors, 27 rooms, equipment, weekly timetables, and 90 complete days of hourly readings. The demo loader can be run again without duplicating the campus. Stop with Ctrl+C, then `docker compose -f docker-compose.yml down`. The named volumes retain PostgreSQL and model data.
@@ -68,8 +68,11 @@ The .NET API persists the active thermal artifact and checksum in PostgreSQL. Be
 
 GitHub Actions installs dependencies in cloud runners and runs a Next.js production build, .NET tests, PostgreSQL migration and API checks, Python ML tests, container builds, and a Playwright campus workflow. The workflow covers role restrictions, timetable conflicts, occupancy overrides, scenarios, HVAC exports, anomalies, and notification acknowledgement.
 
-The CI workflow defines the toolchain versions and dependency installation steps. With the .NET SDK and dependencies already available, run `dotnet test backend/WattWise.Tests/WattWise.Tests.csproj --no-restore` for the schedule, validation, and migration tests.
+- Frontend: run `npm ci` and `npm run build` in `frontend/` with Node.js 22.
+- API: run `dotnet test backend/WattWise.Tests/WattWise.Tests.csproj` and `dotnet build backend/WattWise.API/WattWise.API.csproj` from the repository root.
+- ML service: install `ml-service/requirements.txt` and `httpx` in a Python 3.12 environment, then run `python -m unittest discover -s tests -p test_ml_service.py`.
+- Browser smoke test: start the Compose stack, export the same `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` used for Compose, install `playwright`, and run `python -m playwright install chromium` and `python -m unittest discover -s tests -p next_e2e.py`. The test creates a uniquely named demo building and scenario and saves a screenshot in `docs/current-screenshots/`. Set `PLAYWRIGHT_CHANNEL` to `chrome` or `msedge` to use an installed browser.
 
 ## Documentation
 
-See [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md), [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), and [deployment/README.md](deployment/README.md). Older submission materials under `docs/` may still describe the previous monolith and must be refreshed after a successful CI run and current screenshots are available.
+See the project structure, system design and deployment guide. [Project structure](docs/PROJECT_STRUCTURE.md) · [System design](docs/SYSTEM_DESIGN.md) · [Deployment guide](deployment/README.md)

@@ -10,11 +10,11 @@ Campus facility teams need a way to organize building metadata, review energy in
 
 ## Objectives
 
-- Organize campus building records and user roles in a relational PostgreSQL database.
+- Organize campuses, buildings, floors, rooms, equipment, timetables and user roles in PostgreSQL.
 - Authenticate through ASP.NET Core Identity and signed JWTs, with administrator/facility-manager/viewer authorization.
 - Train and evaluate energy/thermal models using chronological train, validation and holdout partitions.
 - Simulate a 24-hour thermal response and search candidate HVAC setpoints/windows and occupancy-based lighting.
-- Persist simulation inputs/results, show estimates, and export user-scoped scenario history.
+- Persist simulation inputs and results, review proposed schedules, and export scenario history and room recommendations.
 - Package the web application, business API and ML service independently for cloud builds.
 
 ## Architecture and technology
@@ -25,11 +25,11 @@ The browser uses Next.js App Router, TypeScript, Tailwind CSS, accessible shadcn
 
 The Python service retains the project thermal engine. Thermal response and base load use regularized Ridge regression; energy forecasting uses histogram gradient boosting. Hyperparameters are selected using chronological validation data. ASHRAE meter forecasts align electricity with weather and optionally verify a building-to-site mapping from metadata. Evaluation reports MAE, RMSE and R² against an untouched final holdout and a mean baseline. The search enumerates half-degree setpoints and HVAC start/end windows, ranks occupied comfort violations before energy, and compares occupancy-linked lighting against the existing operating scenario.
 
-The thermal twin is a single-zone approximation. Hourly occupancy and outdoor weather inputs are scenario values. ASHRAE meter rows do not reveal indoor temperature or separate HVAC and lighting energy, so ASHRAE predictions do not calibrate the thermal coefficients. No model score, campus saving or operational control claim is made without a current dataset run and independent review.
+The building simulator uses a single-zone approximation. The room optimizer uses a resistance-capacitance model with scheduled or measured occupancy, installed capacity and cached weather. Room energy screening combines operating rules, historical load bounds and Isolation Forest. ASHRAE meter rows provide aggregate electricity readings. Thermal calibration requires separate indoor temperature, occupancy and equipment observations.
 
 ## Data model and API
 
-EF Core migrations define ASP.NET Identity tables, buildings and simulation scenarios. The API exposes `/api/auth/register` (disabled by default), `/api/auth/login`, `/api/buildings`, `/api/scenarios`, `/api/users`, `/api/reports/scenarios.csv`, `/api/ml/train-thermal`, `/api/ml/forecast-ashrae`, and `/health`. Manager/admin roles can add buildings and simulate. Only administrators manage roles and train models. Non-administrators see their own saved scenario history. The API forwards validated ML work to `/v1/simulate`, `/v1/models/train`, and `/v1/ashrae/forecast` using a service credential.
+EF Core migrations define Identity, campus inventory, timetables, hourly occupancy and meter readings, weather, scenarios, optimization recommendations, alerts and model artifacts. Managers can maintain schedules, record readings and review simulations. Administrators manage accounts and train models. Viewers can read campus data. The API forwards thermal training, simulation, room optimization and anomaly screening to Python using a service credential.
 
 ## Reliability and deployment
 
@@ -37,8 +37,8 @@ EF Core migrations define ASP.NET Identity tables, buildings and simulation scen
 
 ## Verification status and known limitations
 
-This architecture change has not been built or tested locally. The cloud workflow has not run in this workspace. Do not copy historical archive logs as current verification. The previous frontend and Python API files remain as migration reference until the new CI build passes. ASHRAE evaluation returns scores without persisting a reusable ASHRAE estimator. The thermal model uses building hours, tariff and HVAC capacity, but does not use all building metadata such as lighting capacity. Real ASHRAE files, real campus measurements, actual screenshots, generated final DOCX/PDF/PPTX and deployment URLs are not included.
+The browser smoke test covers login, campus inventory, scenario approval and export, timetable conflicts, occupancy overrides, room recommendations, anomaly screening, notification acknowledgement and viewer permissions. The demo dataset is synthetic, and savings figures are simulation estimates. Campus measurements are needed to validate those estimates against actual building performance.
 
 ## Conclusion
 
-The target service boundaries and deployment scaffolding are now represented in source. The next submission gate is a successful GitHub Actions run, followed by fixing all build/migration issues, capturing fresh UI screenshots, and generating final documents from actual CI evidence. Until those steps pass, this is an architecture migration in progress rather than a verified final application.
+WattWise connects campus inventory and occupancy schedules to energy projections, room recommendations and facility review. Its reports give facilities staff a basis for comparing operating schedules before validating a proposed change with campus meter and indoor temperature data.

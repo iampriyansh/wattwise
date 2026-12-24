@@ -20,6 +20,7 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, ListFlowable, ListItem, Image
 
 ROOT = Path(__file__).resolve().parent
@@ -31,19 +32,19 @@ SCREENSHOT = ROOT / "current-screenshots" / "dashboard-test.png"
 DETAILS = [
     ["Xebia / MUIT Project 15", "Next.js + ASP.NET Core 10 + Python ML", "Synthetic demo data is labeled explicitly"],
     ["Compare schedules before an operating change", "Track energy together with occupied comfort", "Surface assumptions and data gaps"],
-    ["Manage campus buildings and roles", "Forecast energy and model thermal response", "Compare HVAC/lighting scenarios and report"],
-    ["Hourly single-zone decision-support model", "No BMS actuator integration", "No measured savings claims"],
+    ["Manage inventory, timetables and meter readings", "Forecast energy and model thermal response", "Review HVAC scenarios and export operating schedules"],
+    ["Single-zone building and room simulations", "Managers review proposed operating changes", "Synthetic estimates require validation with measured data"],
     ["Next.js App Router dashboard", "ASP.NET Core business and identity API", "Private Python FastAPI and PostgreSQL"],
-    ["Domain entities and application contracts", "Infrastructure maps to EF Core and Npgsql", "Identity/scenarios/buildings are relational"],
+    ["Campus, building, floor, room and equipment hierarchy", "Hourly readings, timetables and notifications in PostgreSQL", "EF Core maps scenarios, recommendations and evaluations"],
     ["Identity and signed JWT with three roles", "Secure HttpOnly SameSite cookie", "Server-side proxy keeps JWT from browser JS"],
-    ["Ridge models next-hour temperature change", "Inputs include outdoor/indoor difference and cooling", "Hourly comfort response is simulated"],
+    ["Ridge models next-hour building temperature change", "The room model uses resistance and capacitance", "Occupancy, weather and installed capacity constrain room schedules"],
     ["Gradient boosting forecasts electricity demand", "ASHRAE meter/weather is a separate path", "Competition files are supplied by the owner"],
-    ["Chronological train/validation/test", "MAE, RMSE and R² on the holdout", "Only actual cloud output may be quoted"],
+    ["Chronological train/validation/test", "MAE, RMSE and R² on the holdout", "Demo metrics use synthetic data"],
     ["Enumerate setpoints and HVAC windows", "Rank comfort violation before energy", "Occupancy-linked lighting is a candidate policy"],
-    ["Screenshot captured by cloud Playwright", "Built Next.js application", "Not evidence from a deployment URL"],
-    ["Next.js production build and browser flow", ".NET tests and PostgreSQL migration startup", "Python API, Compose and image-build jobs"],
+    ["Playwright captures the dashboard", "Built Next.js application", "The dashboard compares baseline and optimized energy"],
+    ["Next.js production build and browser flow", ".NET tests and PostgreSQL migration startup", "Python API and Docker Compose checks"],
     ["Authorize and validate real campus datasets", "Attach durable ML artifact storage", "Review any future equipment controls"],
-    ["A three-service campus energy prototype", "Next gate is successful end-to-end CI", "Questions and discussion"],
+    ["Campus energy decision support", "Validate model predictions against campus meter readings", "Questions and discussion"],
 ]
 
 
@@ -90,8 +91,8 @@ def export_docx(content):
         else:
             doc.add_paragraph(text)
     if SCREENSHOT.is_file():
-        doc.add_heading("Current CI browser screenshot", level=2)
-        doc.add_paragraph("Captured by the Playwright CI job from the built application; this is not a deployed-site screenshot.")
+        doc.add_heading("Dashboard browser screenshot", level=2)
+        doc.add_paragraph("Playwright captured the built application during the smoke test.")
         doc.add_picture(str(SCREENSHOT), width=Inches(6.2))
     doc.save(OUT / "WattWise_Project_Report.docx")
 
@@ -112,7 +113,7 @@ def export_pdf(content):
         else:
             story.append(Paragraph(text, styles["WattBody"]))
     if SCREENSHOT.is_file():
-        story.append(Paragraph("Current CI browser screenshot (not a deployed-site screenshot)", styles["WattH2"]))
+        story.append(Paragraph("Dashboard browser screenshot", styles["WattH2"]))
         story.append(Image(str(SCREENSHOT), width=165*mm, height=110*mm, kind="proportional"))
     SimpleDocTemplate(str(OUT / "WattWise_Project_Report.pdf"), pagesize=A4, rightMargin=18*mm, leftMargin=18*mm, topMargin=16*mm, bottomMargin=16*mm).build(story)
 
@@ -164,7 +165,12 @@ def export_pptx(content):
             p.font.color.rgb = SlideColor(52, 74, 64)
             p.space_after = SlidePt(13)
         if index == 11 and SCREENSHOT.is_file():
-            slide.shapes.add_picture(str(SCREENSHOT), SlideInches(7.3), SlideInches(1.8), height=SlideInches(4.6))
+            image_width, image_height = ImageReader(str(SCREENSHOT)).getSize()
+            scale = min(SlideInches(5.3) / image_width, SlideInches(4.6) / image_height)
+            slide.shapes.add_picture(
+                str(SCREENSHOT), SlideInches(7.3), SlideInches(1.8),
+                width=round(image_width * scale), height=round(image_height * scale),
+            )
         footer = slide.shapes.add_textbox(SlideInches(.7), SlideInches(7.05), SlideInches(11.9), SlideInches(.25)).text_frame.paragraphs[0]
         footer.text = f"Xebia / MUIT Project 15 · Decision-support prototype · {index + 1:02d}/{len(slides):02d}"
         footer.font.size = SlidePt(9)
